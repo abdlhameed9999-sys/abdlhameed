@@ -297,10 +297,10 @@ body.theme-custom #bgScrim { background: var(--scrim); }
   background: rgba(128,128,128,0.14);
 }
 .word-chip.hilite {
-  background: rgba(79,140,255,0.24); color: var(--text);
+  background: rgba(79,140,255,0.22); box-shadow: 0 0 0 2px rgba(79,140,255,0.12); color: var(--text);
 }
 body.light .word-chip.hilite {
-  background: rgba(47,107,255,0.17); color: #0F2B66;
+  background: rgba(47,107,255,0.16); box-shadow: 0 0 0 2px rgba(47,107,255,0.08); color: #0F2B66;
 }
 .line-break { flex-basis: 100%; height: 2px; }
 .empty-hint { color: var(--muted); font-size: 13.5px; padding: 10px 4px; line-height: 1.6; }
@@ -906,6 +906,30 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
   }
 }
 
+
+/* Sticky Settings Modal Header (Title + X always pinned on scroll) */
+#settingsModal .modal-card {
+  position: relative;
+}
+#settingsModal .modal-header {
+  position: sticky;
+  top: -18px;
+  z-index: 20;
+  background: var(--card);
+  margin: -18px -18px 10px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 18px 18px 0 0;
+}
+@media (min-width: 861px) {
+  #settingsModal .modal-header {
+    top: -24px;
+    margin: -24px -26px 12px;
+    padding: 18px 26px 14px;
+    border-radius: 22px 22px 0 0;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -1505,7 +1529,7 @@ function styleSheet_(sh, headers, withDropdowns) {
       .setAllowInvalid(true)
       .build();
     const stopRule = SpreadsheetApp.newDataValidation()
-      .requireValueInList(['غير موقوف', 'موقوف', 'مدفوع', 'غير مدفوع', 'تجريبي'], true)
+      .requireValueInList(['مدفوع', 'غير مدفوع'], true)
       .setAllowInvalid(true)
       .build();
     sh.getRange(2, 4, maxRows - 1, 1).setDataValidation(actRule);
@@ -1678,7 +1702,7 @@ function handle_(p, cb) {
       newRec[1] = 'مستخدم';
       if (p.userName) newRec[2] = String(p.userName);
       newRec[3] = 'مفعّل';
-      if (!newRec[4] || newRec[4] === 'غير مدفوع') newRec[4] = 'مدفوع';
+      newRec[4] = 'مدفوع';
       newRec[5] = Number(newRec[5] || 0) + 1;
       newRec[6] = wantCode;
       newRec[8] = now;
@@ -1698,8 +1722,7 @@ function handle_(p, cb) {
     const uRow = findDeviceRow_(ush, devId);
     if (uRow > 0) {
       const status = String(ush.getRange(uRow, 4).getValue() || 'مفعّل').trim();
-      const stopCol = String(ush.getRange(uRow, 5).getValue() || '').trim();
-      const effStatus = (isInactive_(status) || isInactive_(stopCol)) ? 'غير مفعّل' : status;
+      const effStatus = isInactive_(status) ? 'غير مفعّل' : status;
       const cnt = Number(ush.getRange(uRow, 6).getValue() || 0) + 1;
       ush.getRange(uRow, 6).setValue(cnt);
       ush.getRange(uRow, 9).setValue(now);
@@ -1710,8 +1733,7 @@ function handle_(p, cb) {
     const vRow = findDeviceRow_(vsh, devId);
     if (vRow > 0) {
       const status = String(vsh.getRange(vRow, 4).getValue() || 'مفعّل').trim();
-      const stopCol = String(vsh.getRange(vRow, 5).getValue() || '').trim();
-      const effStatus = (isInactive_(status) || isInactive_(stopCol)) ? 'غير مفعّل' : status;
+      const effStatus = isInactive_(status) ? 'غير مفعّل' : status;
       const cnt = Number(vsh.getRange(vRow, 6).getValue() || 0) + 1;
       vsh.getRange(vRow, 6).setValue(cnt);
       vsh.getRange(vRow, 9).setValue(now);
@@ -1720,7 +1742,7 @@ function handle_(p, cb) {
     }
 
     const rec = [
-      devId, 'زائر', String(p.userName || 'ضيف'), 'مفعّل', 'غير موقوف', 1, '', now, now,
+      devId, 'زائر', String(p.userName || 'ضيف'), 'مفعّل', 'غير مدفوع', 1, '', now, now,
       '', String(p.deviceType || ''), String(p.ua || ''), String(p.mode || 'Browser'),
       String(p.tz || ''), String(p.lang || 'ar'), '', ''
     ];
@@ -1784,6 +1806,7 @@ function handle_(p, cb) {
   let customBgDataUrl = null;
   let userAvatarDataUrl = null;
   let deferredInstallPrompt = null;
+  let sessionAdminPass = '';
   let speakTicker = null;
   let activeAudio = null;
 
@@ -2869,13 +2892,36 @@ function handle_(p, cb) {
     return s === 'غير مفعّل' || s === 'غير مفعل' || s === 'موقوف' || s === 'معطل' || s === 'inactive' || s === 'disabled';
   }
 
+  function detectReadableSystemAndBrowser() {
+    const u = navigator.userAgent || '';
+    let os = 'غير معروف';
+    if (/Android/i.test(u)) os = 'أندرويد';
+    else if (/iPhone|iPad|iPod/i.test(u)) os = 'آيفون / iOS';
+    else if (/Windows/i.test(u)) os = 'ويندوز';
+    else if (/Mac OS X|Macintosh/i.test(u)) os = 'ماك';
+    else if (/Linux/i.test(u)) os = 'لينكس';
+
+    let br = 'متصفح';
+    if (/EdgA?|Edge/i.test(u)) br = 'إيدج';
+    else if (/OPR|Opera/i.test(u)) br = 'أوبرا';
+    else if (/SamsungBrowser/i.test(u)) br = 'سامسونج';
+    else if (/Firefox|FxiOS/i.test(u)) br = 'فايرفوكس';
+    else if (/Chrome|CriOS/i.test(u)) br = 'كروم';
+    else if (/Safari/i.test(u)) br = 'سفاري';
+    return os + ' - ' + br;
+  }
+
   function getVisitPayload() {
+    const u = navigator.userAgent || '';
+    const isMobile = /Mobi|Android|iPhone|iPod/i.test(u);
+    const isTablet = /iPad|Tablet/i.test(u);
+    const isPwa = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     return {
       deviceId: state.deviceId,
       userName: (state.userName || '').trim() || 'ضيف',
-      deviceType: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Mobile' : 'Desktop',
-      ua: navigator.userAgent.slice(0, 95),
-      mode: (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone) ? 'PWA' : 'Browser',
+      deviceType: isMobile ? 'هاتف' : (isTablet ? 'جهاز لوحي' : 'كمبيوتر'),
+      ua: detectReadableSystemAndBrowser(),
+      mode: isPwa ? 'تطبيق مثبّت' : 'متصفح',
       tz: (Intl.DateTimeFormat().resolvedOptions().timeZone) || '',
       lang: state.uiLang || 'ar'
     };
@@ -3454,6 +3500,7 @@ function handle_(p, cb) {
         if (isDefaultOwner) {
           state.isAdmin = true;
           state.adminEmail = email;
+          sessionAdminPass = password;
           saveState();
           $('settingsAdminPass').value = '';
           st.textContent = '';
@@ -3471,6 +3518,7 @@ function handle_(p, cb) {
         state.isAdmin = true;
         state.adminEmail = r.email || email;
         state.adminToken = r.adminToken || '';
+        sessionAdminPass = password;
         saveState();
         $('settingsAdminPass').value = '';
         st.textContent = '';
@@ -3481,6 +3529,7 @@ function handle_(p, cb) {
       if (isDefaultOwner && !(r && r.ok && r.reason === 'WRONG_PASSWORD')) {
         state.isAdmin = true;
         state.adminEmail = email;
+        sessionAdminPass = password;
         saveState();
         $('settingsAdminPass').value = '';
         st.textContent = '';
@@ -3496,6 +3545,7 @@ function handle_(p, cb) {
     $('adminLogoutBtn').addEventListener('click', () => {
       state.isAdmin = false;
       state.adminToken = '';
+      sessionAdminPass = '';
       saveState();
       renderAdminPanelState();
     });
@@ -3532,6 +3582,22 @@ function handle_(p, cb) {
       }
     });
 
+    async function ensureAdminToken() {
+      if (!state.gasUrl || !state.isAdmin) return false;
+      if (state.adminToken) return true;
+      const email = state.adminEmail || 'abdlhameed9999@gmail.com';
+      const pw = sessionAdminPass || (email === 'abdlhameed9999@gmail.com' ? '123456' : '');
+      if (!pw) return false;
+      const vr = await callAppsScript('verifyAccess', { email, password: pw });
+      if (vr && vr.ok && vr.allowed && vr.adminToken) {
+        state.adminToken = vr.adminToken;
+        state.adminEmail = vr.email || email;
+        saveState();
+        return true;
+      }
+      return false;
+    }
+
     $('genCodeBtn').addEventListener('click', async () => {
       const st = $('sheetsCfgStatus');
       st.classList.remove('err');
@@ -3541,7 +3607,15 @@ function handle_(p, cb) {
         return;
       }
       st.textContent = 'جارٍ توليد كود تفعيل جديد…';
-      const r = await callAppsScript('generateCodes', { requestId: 'REQ_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10) });
+      await ensureAdminToken();
+      let r = await callAppsScript('generateCodes', { requestId: 'REQ_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10) });
+      if (!(r && r.ok && r.code)) {
+        // Retry once after refreshing adminToken (e.g. if script URL was just updated)
+        state.adminToken = '';
+        if (await ensureAdminToken()) {
+          r = await callAppsScript('generateCodes', { requestId: 'REQ_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10) });
+        }
+      }
       if (r && r.ok && r.code) {
         $('genCodeVal').textContent = r.code;
         $('genCodeBox').classList.add('show');
