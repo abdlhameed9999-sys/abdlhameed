@@ -1523,7 +1523,12 @@ function styleSheet_(sh, headers, withDropdowns) {
 
   const maxRows = Math.max(sh.getMaxRows(), 200);
   if (maxRows >= 2) {
-    sh.getRange(2, 1, maxRows - 1, headers.length).setFontSize(13).setVerticalAlignment('middle');
+    sh.getRange(2, 1, maxRows - 1, headers.length)
+      .setBackground('#FFFFFF')
+      .setFontColor('#111827')
+      .setFontWeight('normal')
+      .setFontSize(13)
+      .setVerticalAlignment('middle');
   }
   if (withDropdowns && maxRows >= 2) {
     const actRule = SpreadsheetApp.newDataValidation()
@@ -1534,8 +1539,18 @@ function styleSheet_(sh, headers, withDropdowns) {
       .requireValueInList(['مدفوع', 'غير مدفوع'], true)
       .setAllowInvalid(true)
       .build();
-    sh.getRange(2, 4, maxRows - 1, 1).setDataValidation(actRule);
-    sh.getRange(2, 5, maxRows - 1, 1).setDataValidation(stopRule);
+    const col4Range = sh.getRange(2, 4, maxRows - 1, 1);
+    const col5Range = sh.getRange(2, 5, maxRows - 1, 1);
+    col4Range.setDataValidation(actRule);
+    col5Range.setDataValidation(stopRule);
+
+    const rules = [
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('مفعّل').setBackground('#DCFCE7').setFontColor('#166534').setBold(true).setRanges([col4Range]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('غير مفعّل').setBackground('#FEE2E2').setFontColor('#991B1B').setBold(true).setRanges([col4Range]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('مدفوع').setBackground('#DCFCE7').setFontColor('#166534').setBold(true).setRanges([col5Range]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('غير مدفوع').setBackground('#FEE2E2').setFontColor('#991B1B').setBold(true).setRanges([col5Range]).build()
+    ];
+    sh.setConditionalFormatRules(rules);
   }
 }
 function ensureAllSheets_(ss) {
@@ -1710,7 +1725,7 @@ function handle_(p, cb) {
       newRec[8] = now;
 
       ush.insertRowAfter(1);
-      ush.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([newRec]).setFontSize(13);
+      ush.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([newRec]).setBackground('#FFFFFF').setFontColor('#111827').setFontWeight('normal').setFontSize(13);
       if (vRow > 0) vsh.deleteRow(vRow);
       return { ok: true, activated: true, active: true, activationStatus: 'مفعّل' };
     }), cb);
@@ -1729,6 +1744,7 @@ function handle_(p, cb) {
       ush.getRange(uRow, 6).setValue(cnt);
       ush.getRange(uRow, 9).setValue(now);
       if (p.userName) ush.getRange(uRow, 3).setValue(String(p.userName));
+      if (p.ip) ush.getRange(uRow, 10).setValue(String(p.ip));
       if (p.deviceType) ush.getRange(uRow, 11).setValue(String(p.deviceType));
       if (p.ua) ush.getRange(uRow, 12).setValue(String(p.ua));
       if (p.mode) ush.getRange(uRow, 13).setValue(String(p.mode));
@@ -1743,6 +1759,7 @@ function handle_(p, cb) {
       vsh.getRange(vRow, 6).setValue(cnt);
       vsh.getRange(vRow, 9).setValue(now);
       if (p.userName) vsh.getRange(vRow, 3).setValue(String(p.userName));
+      if (p.ip) vsh.getRange(vRow, 10).setValue(String(p.ip));
       if (p.deviceType) vsh.getRange(vRow, 11).setValue(String(p.deviceType));
       if (p.ua) vsh.getRange(vRow, 12).setValue(String(p.ua));
       if (p.mode) vsh.getRange(vRow, 13).setValue(String(p.mode));
@@ -1751,11 +1768,11 @@ function handle_(p, cb) {
 
     const rec = [
       devId, String(p.entryType || 'زائر'), String(p.userName || 'ضيف'), 'مفعّل', 'غير مدفوع', 1, '', now, now,
-      '', String(p.deviceType || ''), String(p.ua || ''), String(p.mode || 'Browser'),
+      String(p.ip || ''), String(p.deviceType || ''), String(p.ua || ''), String(p.mode || 'Browser'),
       String(p.tz || ''), String(p.lang || 'ar'), '', ''
     ];
     vsh.insertRowAfter(1);
-    vsh.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([rec]).setFontSize(13);
+    vsh.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([rec]).setBackground('#FFFFFF').setFontColor('#111827').setFontWeight('normal').setFontSize(13);
     return { ok: true, action: 'logVisit', active: true, activationStatus: 'مفعّل' };
   }), cb);
 }`;
@@ -2903,20 +2920,20 @@ function handle_(p, cb) {
 
   function detectReadableSystemAndBrowser() {
     const u = navigator.userAgent || '';
-    let os = 'غير معروف';
-    if (/Android/i.test(u)) os = 'أندرويد';
-    else if (/iPhone|iPad|iPod/i.test(u)) os = 'آيفون / iOS';
-    else if (/Windows/i.test(u)) os = 'ويندوز';
-    else if (/Mac OS X|Macintosh/i.test(u)) os = 'ماك';
-    else if (/Linux/i.test(u)) os = 'لينكس';
+    let os = 'Unknown OS';
+    if (/Android/i.test(u)) os = 'Android';
+    else if (/iPhone|iPad|iPod/i.test(u)) os = 'iOS';
+    else if (/Windows/i.test(u)) os = 'Windows';
+    else if (/Mac OS X|Macintosh/i.test(u)) os = 'macOS';
+    else if (/Linux/i.test(u)) os = 'Linux';
 
-    let br = 'متصفح';
-    if (/EdgA?|Edge/i.test(u)) br = 'إيدج';
-    else if (/OPR|Opera/i.test(u)) br = 'أوبرا';
-    else if (/SamsungBrowser/i.test(u)) br = 'سامسونج';
-    else if (/Firefox|FxiOS/i.test(u)) br = 'فايرفوكس';
-    else if (/Chrome|CriOS/i.test(u)) br = 'كروم';
-    else if (/Safari/i.test(u)) br = 'سفاري';
+    let br = 'Browser';
+    if (/EdgA?|Edge/i.test(u)) br = 'Edge';
+    else if (/OPR|Opera/i.test(u)) br = 'Opera';
+    else if (/SamsungBrowser/i.test(u)) br = 'Samsung Internet';
+    else if (/Firefox|FxiOS/i.test(u)) br = 'Firefox';
+    else if (/Chrome|CriOS/i.test(u)) br = 'Chrome';
+    else if (/Safari/i.test(u)) br = 'Safari';
     return os + ' - ' + br;
   }
 
@@ -3152,6 +3169,23 @@ function handle_(p, cb) {
     }
   }
 
+  async function fetchPublicIpFast() {
+    const endpoints = ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json'];
+    for (const ep of endpoints) {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 2200);
+        const r = await fetch(ep, { signal: ctrl.signal });
+        clearTimeout(tm);
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.ip) return String(j.ip).trim();
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
   async function logVisitorSilentlyOnStartup() {
     const activeUrl = (state.gasUrl || DEFAULT_GAS_URL || '').trim();
     if (!activeUrl) {
@@ -3160,6 +3194,7 @@ function handle_(p, cb) {
     }
     const payload = getVisitPayload();
     if (state.isAdmin) payload.entryType = 'مدير';
+    payload.ip = await fetchPublicIpFast();
     const res = await callAppsScript('logVisit', payload);
     if (state.isAdmin) return;
     if (res && res.ok) {
@@ -3661,7 +3696,12 @@ function handle_(p, cb) {
       state.gasUrl = url;
       state.waPhone = wa;
       saveState();
-      let docHtml = '<!doctype html>\n' + document.documentElement.outerHTML;
+      const cloneDoc = document.documentElement.cloneNode(true);
+      cloneDoc.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
+      const wf = cloneDoc.querySelector('#wordsFlow'); if (wf) wf.innerHTML = '';
+      const dm = cloneDoc.querySelector('#dynamicManifest'); if (dm) { dm.setAttribute('href', ''); dm.removeAttribute('data-blob-url'); }
+      const deact = cloneDoc.querySelector('#storiesDeactivatedGate'); if (deact) deact.remove();
+      let docHtml = '<!doctype html>\n' + cloneDoc.outerHTML;
       docHtml = docHtml.replace(/const DEFAULT_GAS_URL = ['"][^'"]*['"];/, 'const DEFAULT_GAS_URL = ' + JSON.stringify(url) + ';');
       docHtml = docHtml.replace(/const DEFAULT_WA_PHONE = ['"][^'"]*['"];/, 'const DEFAULT_WA_PHONE = ' + JSON.stringify(wa) + ';');
       const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
