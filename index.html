@@ -3546,10 +3546,23 @@ function handle_(p, cb) {
       }
       st.textContent = 'جارٍ التحقق…';
       $('settingsAdminNextBtn').disabled = true;
+      let isAdminEmail = false;
       const chk = await callAppsScript('checkAccountEmail', { email });
+      if (chk && chk.ok && typeof chk.isAdminEmail === 'boolean') {
+        isAdminEmail = chk.isAdminEmail;
+      } else {
+        // Backward-compatible fallback for already-deployed Apps Script before updating Code.gs
+        const vr = await callAppsScript('verifyAccess', { email, password: '' });
+        if (vr && vr.ok) {
+          const msg = String(vr.message || '');
+          if (vr.reason === 'WRONG_PASSWORD' || msg.includes('كلمة السر') || vr.allowed === true) {
+            isAdminEmail = true;
+          }
+        }
+      }
       $('settingsAdminNextBtn').disabled = false;
 
-      if (chk && chk.ok && chk.isAdminEmail) {
+      if (isAdminEmail) {
         // Account requires password verification against Sheet
         st.textContent = '';
         $('adminStep2EmailLabel').textContent = email;
