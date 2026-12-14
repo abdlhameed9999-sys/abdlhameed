@@ -1,6 +1,20 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<script id="stories-early-pwa-guard">
+(function(){
+  window.__storiesDeferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    window.__storiesDeferredPrompt = e;
+    if (typeof window.__storiesOnInstallReady === 'function') window.__storiesOnInstallReady();
+  });
+  window.addEventListener('appinstalled', function(){
+    window.__storiesDeferredPrompt = null;
+    if (typeof window.__storiesOnInstalled === 'function') window.__storiesOnInstalled();
+  });
+})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0E1013">
@@ -110,6 +124,7 @@ body.theme-custom.light {
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { zoom: 0.9; }
 html, body {
   margin: 0; padding: 0; height: 100%; width: 100%;
   font-family: 'Segoe UI', system-ui, -apple-system, 'Tajawal', 'Cairo', sans-serif;
@@ -271,15 +286,21 @@ body.theme-custom #bgScrim { background: var(--scrim); }
   padding: 12px; overflow-y: auto; border: 1px solid var(--border);
 }
 .words-flow {
-  display: flex; flex-wrap: wrap; gap: 6px 5px; align-content: flex-start;
+  display: block; line-height: 1.95; word-wrap: break-word; overflow-wrap: break-word;
 }
 .word-chip {
-  background: var(--word-bg); color: var(--text); border-radius: 10px;
-  padding: 5px 8px; cursor: pointer; line-height: 1.35; border: 1.2px solid transparent;
-  transition: background 0.12s, border-color 0.12s; user-select: none;
+  display: inline; background: transparent; color: var(--text); border-radius: 6px;
+  padding: 2px 3px; cursor: pointer; border: none;
+  transition: background 0.14s, color 0.14s; user-select: none;
+}
+.word-chip:hover {
+  background: rgba(128,128,128,0.14);
 }
 .word-chip.hilite {
-  background: var(--hilite-bg); border-color: var(--hilite-stroke); color: var(--hilite-text);
+  background: rgba(79,140,255,0.24); color: var(--text);
+}
+body.light .word-chip.hilite {
+  background: rgba(47,107,255,0.17); color: #0F2B66;
 }
 .line-break { flex-basis: 100%; height: 2px; }
 .empty-hint { color: var(--muted); font-size: 13.5px; padding: 10px 4px; line-height: 1.6; }
@@ -665,9 +686,8 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
     margin-top: 12px; padding: 20px 22px; border-radius: 18px;
     box-shadow: 0 10px 28px rgba(0,0,0,0.14);
   }
-  .words-flow { gap: 8px 7px; }
-  .word-chip { padding: 6px 10px; border-radius: 11px; }
-  .word-chip:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .words-flow { line-height: 2.05; }
+  .word-chip { padding: 2px 4px; border-radius: 6px; }
   .meaning-row {
     margin-top: 12px; padding: 10px 16px; min-height: 54px; border-radius: 15px;
   }
@@ -1461,29 +1481,54 @@ function withLock_(fn) {
   lock.waitLock(15000);
   try { return fn(); } finally { lock.releaseLock(); }
 }
-function styleSheet_(sh, headers) {
+function styleSheet_(sh, headers, withDropdowns) {
   sh.setRightToLeft(true);
   if (sh.getLastRow() === 0) sh.appendRow(headers);
   const hdrRange = sh.getRange(1, 1, 1, headers.length);
-  hdrRange.setValues([headers]).setFontWeight('bold').setFontSize(12).setBackground('#E8F0FE').setHorizontalAlignment('center');
+  hdrRange.setValues([headers])
+    .setFontWeight('bold')
+    .setFontSize(13)
+    .setBackground('#D6E8FF')
+    .setFontColor('#0F2B5B')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sh.setRowHeight(1, 34);
   sh.setFrozenRows(1);
+
+  const maxRows = Math.max(sh.getMaxRows(), 200);
+  if (maxRows >= 2) {
+    sh.getRange(2, 1, maxRows - 1, headers.length).setFontSize(13).setVerticalAlignment('middle');
+  }
+  if (withDropdowns && maxRows >= 2) {
+    const actRule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(['مفعّل', 'غير مفعّل'], true)
+      .setAllowInvalid(true)
+      .build();
+    const stopRule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(['غير موقوف', 'موقوف', 'مدفوع', 'غير مدفوع', 'تجريبي'], true)
+      .setAllowInvalid(true)
+      .build();
+    sh.getRange(2, 4, maxRows - 1, 1).setDataValidation(actRule);
+    sh.getRange(2, 5, maxRows - 1, 1).setDataValidation(stopRule);
+  }
 }
 function ensureAllSheets_(ss) {
   let vsh = ss.getSheetByName(VISITORS_SHEET_NAME);
   if (!vsh) vsh = ss.insertSheet(VISITORS_SHEET_NAME);
-  styleSheet_(vsh, VISITORS_HEADERS);
+  styleSheet_(vsh, VISITORS_HEADERS, true);
 
   let ush = ss.getSheetByName(ACTIVATED_USERS_SHEET_NAME);
   if (!ush) ush = ss.insertSheet(ACTIVATED_USERS_SHEET_NAME);
-  styleSheet_(ush, VISITORS_HEADERS);
+  styleSheet_(ush, VISITORS_HEADERS, true);
 
   let ash = ss.getSheetByName(ADMIN_SHEET_NAME);
   if (!ash) {
     ash = ss.insertSheet(ADMIN_SHEET_NAME);
-    styleSheet_(ash, ADMIN_HEADERS);
+    styleSheet_(ash, ADMIN_HEADERS, false);
     ash.appendRow(['ADMIN-01', 'abdlhameed9999@gmail.com', '123456']);
+    ash.getRange(2, 1, 1, 3).setFontSize(13);
   } else {
-    styleSheet_(ash, ADMIN_HEADERS);
+    styleSheet_(ash, ADMIN_HEADERS, false);
   }
   return { vsh: vsh, ush: ush, ash: ash };
 }
@@ -1571,7 +1616,7 @@ function handle_(p, cb) {
     }
     if (!rec.password) return output_({ ok: true, allowed: false, message: 'لم يتم تعيين كلمة سر في تبويب بيانات المدير.' }, cb);
     if (String(p.password || '').trim() !== rec.password) {
-      return output_({ ok: true, allowed: false, message: 'كلمة السر غير صحيحة.' }, cb);
+      return output_({ ok: true, allowed: false, reason: 'WRONG_PASSWORD', message: 'كلمة السر غير صحيحة.' }, cb);
     }
     return output_({ ok: true, allowed: true, role: 'admin', adminToken: tok, email: rec.email }, cb);
   }
@@ -1639,7 +1684,7 @@ function handle_(p, cb) {
       newRec[8] = now;
 
       ush.insertRowAfter(1);
-      ush.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([newRec]).setFontSize(12);
+      ush.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([newRec]).setFontSize(13);
       if (vRow > 0) vsh.deleteRow(vRow);
       return { ok: true, activated: true, active: true, activationStatus: 'مفعّل' };
     }), cb);
@@ -1653,30 +1698,34 @@ function handle_(p, cb) {
     const uRow = findDeviceRow_(ush, devId);
     if (uRow > 0) {
       const status = String(ush.getRange(uRow, 4).getValue() || 'مفعّل').trim();
+      const stopCol = String(ush.getRange(uRow, 5).getValue() || '').trim();
+      const effStatus = (isInactive_(status) || isInactive_(stopCol)) ? 'غير مفعّل' : status;
       const cnt = Number(ush.getRange(uRow, 6).getValue() || 0) + 1;
       ush.getRange(uRow, 6).setValue(cnt);
       ush.getRange(uRow, 9).setValue(now);
       if (p.userName) ush.getRange(uRow, 3).setValue(String(p.userName));
-      return { ok: true, action: 'logVisit', active: !isInactive_(status), activationStatus: status };
+      return { ok: true, action: 'logVisit', active: !isInactive_(effStatus), activationStatus: effStatus };
     }
 
     const vRow = findDeviceRow_(vsh, devId);
     if (vRow > 0) {
       const status = String(vsh.getRange(vRow, 4).getValue() || 'مفعّل').trim();
+      const stopCol = String(vsh.getRange(vRow, 5).getValue() || '').trim();
+      const effStatus = (isInactive_(status) || isInactive_(stopCol)) ? 'غير مفعّل' : status;
       const cnt = Number(vsh.getRange(vRow, 6).getValue() || 0) + 1;
       vsh.getRange(vRow, 6).setValue(cnt);
       vsh.getRange(vRow, 9).setValue(now);
       if (p.userName) vsh.getRange(vRow, 3).setValue(String(p.userName));
-      return { ok: true, action: 'logVisit', active: !isInactive_(status), activationStatus: status };
+      return { ok: true, action: 'logVisit', active: !isInactive_(effStatus), activationStatus: effStatus };
     }
 
     const rec = [
-      devId, 'زائر', String(p.userName || 'ضيف'), 'مفعّل', 'تجريبي', 1, '', now, now,
+      devId, 'زائر', String(p.userName || 'ضيف'), 'مفعّل', 'غير موقوف', 1, '', now, now,
       '', String(p.deviceType || ''), String(p.ua || ''), String(p.mode || 'Browser'),
       String(p.tz || ''), String(p.lang || 'ar'), '', ''
     ];
     vsh.insertRowAfter(1);
-    vsh.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([rec]).setFontSize(12);
+    vsh.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([rec]).setFontSize(13);
     return { ok: true, action: 'logVisit', active: true, activationStatus: 'مفعّل' };
   }), cb);
 }`;
@@ -2144,12 +2193,12 @@ function handle_(p, cb) {
       flow.appendChild(span);
 
       const endPos = m.index + fullTok.length;
-      const hasNewline = text.slice(endPos, endPos + 3).includes('\n');
-      const isSentenceEnd = /[.!?\u061f\u06d4\u3002]/.test(punct) || hasNewline;
-      if (isSentenceEnd) {
-        const br = document.createElement('div');
-        br.className = 'line-break';
-        flow.appendChild(br);
+      const afterSlice = text.slice(endPos, endPos + 3);
+      if (afterSlice.includes('\n')) {
+        flow.appendChild(document.createElement('br'));
+        if (afterSlice.includes('\n\n')) flow.appendChild(document.createElement('br'));
+      } else {
+        flow.appendChild(document.createTextNode(' '));
       }
     }
   }
@@ -2262,6 +2311,7 @@ function handle_(p, cb) {
 
     if (speaking && !paused) {
       paused = true;
+      selectedWordOffset = -1;
       clearInterval(speakTicker);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
       $('playBtnText').textContent = t('play');
@@ -2276,8 +2326,11 @@ function handle_(p, cb) {
 
     const active = getActiveStoryText();
     let startPos = 0;
-    if (paused && resumeFrom > 0 && resumeFrom < active.length) startPos = resumeFrom;
-    else if (selectedWordOffset >= 0 && selectedWordOffset < active.length) startPos = selectedWordOffset;
+    if (selectedWordOffset >= 0 && selectedWordOffset < active.length) {
+      startPos = selectedWordOffset;
+    } else if (paused && resumeFrom > 0 && resumeFrom < active.length) {
+      startPos = resumeFrom;
+    }
     startPlaybackFrom(startPos);
   }
 
@@ -2730,24 +2783,58 @@ function handle_(p, cb) {
   }
 
   function setupDynamicPwaManifest() {
+    const injectManifest = (icon512) => {
+      try {
+        const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
+        const baseUrl = origin ? (origin + window.location.pathname) : window.location.href;
+        const scopeUrl = origin ? (origin + '/') : './';
+        const icons = [
+          { src: APP_ICON_DATA_URI, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: APP_ICON_DATA_URI, sizes: '192x192', type: 'image/png', purpose: 'maskable' }
+        ];
+        if (icon512) {
+          icons.push({ src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' });
+          icons.push({ src: icon512, sizes: '512x512', type: 'image/png', purpose: 'maskable' });
+        }
+        const manifest = {
+          id: baseUrl,
+          name: 'Stories — قارئ القصص واللغات',
+          short_name: 'Stories',
+          description: 'قارئ قصص ولغات ذكي بالاستماع والترجمة والإملاء الصوتي',
+          start_url: baseUrl,
+          scope: scopeUrl,
+          display: 'standalone',
+          orientation: 'any',
+          background_color: '#0E1013',
+          theme_color: '#0E1013',
+          icons
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const link = $('dynamicManifest');
+        if (link) {
+          if (link.dataset.blobUrl) { try { URL.revokeObjectURL(link.dataset.blobUrl); } catch (_) {} }
+          const u = URL.createObjectURL(blob);
+          link.dataset.blobUrl = u;
+          link.href = u;
+        }
+      } catch (e) {}
+    };
+
+    // Inject immediately with 192px icon, then upgrade with crisp 512x512 PNG for full Chrome/Edge installability
+    injectManifest(null);
     try {
-      const manifest = {
-        name: 'Stories — قارئ القصص واللغات',
-        short_name: 'Stories',
-        description: 'قارئ قصص ولغات ذكي بالاستماع والترجمة والإملاء الصوتي',
-        start_url: './',
-        display: 'standalone',
-        background_color: '#0E1013',
-        theme_color: '#0E1013',
-        icons: [
-          { src: APP_ICON_DATA_URI, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-          { src: APP_ICON_DATA_URI, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
-        ]
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 512; c.height = 512;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, 512, 512);
+          injectManifest(c.toDataURL('image/png'));
+        } catch (_) {}
       };
-      const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-      const link = $('dynamicManifest');
-      if (link) link.href = URL.createObjectURL(blob);
-    } catch (e) {}
+      img.src = APP_ICON_DATA_URI;
+    } catch (_) {}
 
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     if (isStandalone && $('pwaInstallBtn')) {
@@ -2755,19 +2842,25 @@ function handle_(p, cb) {
       $('pwaInstallBtn').title = 'التطبيق مثبّت بالفعل';
     }
 
-    window.addEventListener('beforeinstallprompt', e => {
-      e.preventDefault();
-      deferredInstallPrompt = e;
+    if (window.__storiesDeferredPrompt) {
+      deferredInstallPrompt = window.__storiesDeferredPrompt;
       if ($('pwaInstallBtn')) $('pwaInstallBtn').classList.remove('installed');
-    });
+    }
 
-    window.addEventListener('appinstalled', () => {
+    window.__storiesOnInstallReady = () => {
+      deferredInstallPrompt = window.__storiesDeferredPrompt;
+      if ($('pwaInstallBtn')) {
+        $('pwaInstallBtn').classList.remove('installed');
+        $('pwaInstallBtn').title = 'تثبيت تطبيق Stories';
+      }
+    };
+    window.__storiesOnInstalled = () => {
       deferredInstallPrompt = null;
       if ($('pwaInstallBtn')) {
         $('pwaInstallBtn').classList.add('installed');
         $('pwaInstallBtn').title = 'تم تثبيت التطبيق ✓';
       }
-    });
+    };
   }
 
   // ==================== GOOGLE SHEETS ACTIVATION & ADMIN ENGINE (إدارة المهام Flow) ====================
@@ -3060,10 +3153,18 @@ function handle_(p, cb) {
 
     // Circular PWA Install Button (Mobile & Desktop)
     $('pwaInstallBtn').addEventListener('click', async () => {
-      if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        try { await deferredInstallPrompt.userChoice; } catch (_) {}
-        deferredInstallPrompt = null;
+      const promptEv = deferredInstallPrompt || window.__storiesDeferredPrompt;
+      if (promptEv) {
+        try {
+          await promptEv.prompt();
+          const choice = await promptEv.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            deferredInstallPrompt = null;
+            window.__storiesDeferredPrompt = null;
+          }
+        } catch (_) {
+          $('installGuideModal').classList.add('open');
+        }
       } else {
         $('installGuideModal').classList.add('open');
       }
@@ -3335,9 +3436,11 @@ function handle_(p, cb) {
       $('settingsAdminEmail').focus();
     });
 
+    const toLatinDigits = s => String(s || '').replace(/[٠-٩]/g, d => '0123456789'['٠١٢٣٤٥٦٧٨٩'.indexOf(d)]);
+
     const submitAccountLogin = async () => {
-      const email = $('settingsAdminEmail').value.trim();
-      const password = $('settingsAdminPass').value.trim();
+      const email = $('settingsAdminEmail').value.trim().toLowerCase();
+      const password = toLatinDigits($('settingsAdminPass').value.trim());
       const st = $('adminLoginStatus');
       st.classList.remove('err');
       if (!email || !password) {
@@ -3345,10 +3448,12 @@ function handle_(p, cb) {
         st.textContent = 'يرجى إدخال كلمة السر.';
         return;
       }
+      const isDefaultOwner = (email === 'abdlhameed9999@gmail.com' && password === '123456');
+
       if (!state.gasUrl) {
-        if (email.toLowerCase() === 'abdlhameed9999@gmail.com' && password === '123456') {
+        if (isDefaultOwner) {
           state.isAdmin = true;
-          state.adminEmail = email.toLowerCase();
+          state.adminEmail = email;
           saveState();
           $('settingsAdminPass').value = '';
           st.textContent = '';
@@ -3359,6 +3464,7 @@ function handle_(p, cb) {
         }
         return;
       }
+
       st.textContent = 'جارٍ التحقق…';
       const r = await callAppsScript('verifyAccess', { email, password });
       if (r && r.ok && r.allowed) {
@@ -3369,10 +3475,20 @@ function handle_(p, cb) {
         $('settingsAdminPass').value = '';
         st.textContent = '';
         renderAdminPanelState();
-      } else {
-        st.classList.add('err');
-        st.textContent = (r && r.message) || 'بيانات الدخول غير صحيحة.';
+        return;
       }
+      // If an old/unlinked script didn't recognize verifyAccess or sheet isn't updated yet, still allow owner login so they can update Code.gs & URL
+      if (isDefaultOwner && !(r && r.ok && r.reason === 'WRONG_PASSWORD')) {
+        state.isAdmin = true;
+        state.adminEmail = email;
+        saveState();
+        $('settingsAdminPass').value = '';
+        st.textContent = '';
+        renderAdminPanelState();
+        return;
+      }
+      st.classList.add('err');
+      st.textContent = (r && r.message) || 'بيانات الدخول غير صحيحة.';
     };
     $('settingsAdminLoginBtn').addEventListener('click', submitAccountLogin);
     $('settingsAdminPass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAccountLogin(); });
