@@ -1666,6 +1666,25 @@ function handle_(p, cb) {
   const vsh = sheets.vsh, ush = sheets.ush, ash = sheets.ash;
   const now = nowStr_();
 
+  if (action === 'tts') {
+    const q = String(p.text || '').trim().slice(0, 190);
+    const reqLang = String(p.lang || 'en').trim().toLowerCase();
+    if (!q) return output_({ ok: false, message: 'empty' }, cb);
+    const tryLangs = reqLang === 'fa' ? ['fa', 'ur', 'ar'] : (reqLang === 'zh' ? ['zh-CN'] : [reqLang]);
+    for (let i = 0; i < tryLangs.length; i++) {
+      try {
+        const tl = tryLangs[i];
+        const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + encodeURIComponent(tl) + '&q=' + encodeURIComponent(q);
+        const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (resp.getResponseCode() === 200) {
+          const b64 = Utilities.base64Encode(resp.getBlob().getBytes());
+          return output_({ ok: true, audioBase64: b64, usedLang: tl }, cb);
+        }
+      } catch (_) {}
+    }
+    return output_({ ok: false, message: 'tts_unavailable' }, cb);
+  }
+
   if (action === 'ping' || action === 'testConnection') {
     return output_({ ok: true, message: 'تم الاتصال بنجاح وضبط تبويبات الشيت الثلاثة ✓' }, cb);
   }
@@ -2307,35 +2326,56 @@ function handle_(p, cb) {
   }
 
   // ==================== SMART TTS ENGINE (Browser Native + Neural Accent) ====================
-  const CLOUD_VOICE_PROFILES = [
-    { id: 'cloud:natural',  name: 'صوت سحابي طبيعي (إنترنت)',  sub: 'Online HD • الطبيعي',   rateMul: 1.00 },
-    { id: 'cloud:clear',    name: 'صوت سحابي واضح (إنترنت)',    sub: 'Online HD • نطق متأنٍ',  rateMul: 0.92 },
-    { id: 'cloud:warm',     name: 'صوت سحابي هادئ (إنترنت)',    sub: 'Online HD • قراءة قصصية', rateMul: 0.96 },
-    { id: 'cloud:fluent',   name: 'صوت سحابي فصيح (إنترنت)',    sub: 'Online HD • متوازن',     rateMul: 1.04 },
-    { id: 'cloud:lively',   name: 'صوت سحابي نشط (إنترنت)',     sub: 'Online HD • سريع وواضح', rateMul: 1.10 }
+  const VOICE_STYLE_SLOTS = [
+    { id: 'slot:natural', name: 'الصوت 1 — الطبيعي',       sub: 'نطق متوازن وواضح',      pitch: 1.00, rateMul: 1.00, gender: 'any' },
+    { id: 'slot:slow',    name: 'الصوت 2 — نطق متأنٍ',       sub: 'هادئ وواضح للمبتدئين',  pitch: 0.96, rateMul: 0.86, gender: 'any' },
+    { id: 'slot:male',    name: 'الصوت 3 — صوت رجل',         sub: 'نبرة دافئة وعميقة',     pitch: 0.80, rateMul: 0.96, gender: 'male' },
+    { id: 'slot:female',  name: 'الصوت 4 — صوت امرأة',       sub: 'نبرة ناعمة وواضحة',     pitch: 1.18, rateMul: 1.00, gender: 'female' },
+    { id: 'slot:lively',  name: 'الصوت 5 — نطق سريع وحيوي',  sub: 'إيقاع نشط للقراءة',     pitch: 1.06, rateMul: 1.14, gender: 'any' }
   ];
+  const ttsDataUrlCache = {};
   let cloudPlaybackSeq = 0;
 
-  function getVoicesForLang(langCode) {
-    const all = ('speechSynthesis' in window) ? (speechSynthesis.getVoices() || []) : [];
+  function getLocalVoicesForLang(langCode) {
+    if (!('speechSynthesis' in window)) return [];
+    const all = speechSynthesis.getVoices() || [];
     const targetTag = langRow(langCode)[4].toLowerCase();
-    const localMatches = all
-      .filter(v => (v.lang || '').toLowerCase().startsWith(langCode.toLowerCase()))
+    const lc = (langCode || 'en').toLowerCase();
+    return all
+      .filter(v => (v.lang || '').toLowerCase().startsWith(lc))
       .sort((a, b) => {
-        const sa = ((a.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(a.name) ? 3 : 0);
-        const sb = ((b.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(b.name) ? 3 : 0);
+        const sa = ((a.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|online|google|enhanced/i.test(a.name) ? 3 : 0);
+        const sb = ((b.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|online|google|enhanced/i.test(b.name) ? 3 : 0);
         return sb - sa;
-      })
-      .slice(0, 5)
-      .map(v => ({ id: 'local:' + v.name, name: v.name, sub: v.lang, type: 'local', voice: v, rateMul: 1.0 }));
+      });
+  }
 
-    // Guarantee at least 5 selectable voices for EVERY language (combining local voices + Cloud Online HD voices)
-    const combined = localMatches.slice();
-    for (let i = 0; combined.length < 5 && i < CLOUD_VOICE_PROFILES.length; i++) {
-      const p = CLOUD_VOICE_PROFILES[i];
-      combined.push({ id: p.id, name: p.name, sub: `${langRow(langCode)[4]} • ${p.sub}`, type: 'cloud', voice: null, rateMul: p.rateMul });
+  function pickLocalVoiceForSlot(localVoices, slot, idx) {
+    if (!localVoices.length) return null;
+    if (slot.gender === 'male') {
+      const m = localVoices.find(v => /male|david|farid|hamed|naayf|shakir|tarik|mark|george|daniel|guy|andrew/i.test(v.name));
+      if (m) return m;
     }
-    return combined;
+    if (slot.gender === 'female') {
+      const f = localVoices.find(v => /female|zira|dilara|salma|zariyah|hoda|laila|samantha|aria|jenny|sara|emma|ava/i.test(v.name));
+      if (f) return f;
+    }
+    return localVoices[idx % localVoices.length];
+  }
+
+  function getVoicesForLang(langCode) {
+    const localVoices = getLocalVoicesForLang(langCode);
+    return VOICE_STYLE_SLOTS.map((slot, idx) => {
+      const matchedVoice = pickLocalVoiceForSlot(localVoices, slot, idx);
+      return {
+        id: slot.id,
+        name: slot.name,
+        sub: matchedVoice ? `${slot.sub} • ${matchedVoice.name}` : slot.sub,
+        pitch: slot.pitch,
+        rateMul: slot.rateMul,
+        voice: matchedVoice
+      };
+    });
   }
 
   function pickBestVoiceEntry(langCode) {
@@ -2345,12 +2385,12 @@ function handle_(p, cb) {
       const exact = list.find(x => x.id === saved || x.name === saved);
       if (exact) return exact;
     }
-    return list[0] || { id: 'cloud:natural', name: CLOUD_VOICE_PROFILES[0].name, sub: langRow(langCode)[4], type: 'cloud', voice: null, rateMul: 1.0 };
+    return list[0];
   }
 
   function pickBestBrowserVoice(langCode) {
     const entry = pickBestVoiceEntry(langCode);
-    return entry && entry.type === 'local' ? entry.voice : null;
+    return entry ? entry.voice : null;
   }
 
   function stopAllPlayback() {
@@ -2395,50 +2435,115 @@ function handle_(p, cb) {
     return chunks;
   }
 
-  function mapCloudTtsLang(code) {
-    if (code === 'zh') return 'zh-CN';
-    return code || 'en';
+  function speakViaNativeSpeech(text, langCode, baseOffset, entry, fallbackVoice, fallbackLangTag, onDoneCb, onFailCb) {
+    if (!('speechSynthesis' in window)) {
+      if (onFailCb) onFailCb();
+      else if (onDoneCb) onDoneCb();
+      return;
+    }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    const u = new SpeechSynthesisUtterance(text);
+    const v = fallbackVoice || (entry && entry.voice) || null;
+    if (v) u.voice = v;
+    u.lang = fallbackLangTag || (v && v.lang) || langRow(langCode)[4];
+    u.rate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
+    u.pitch = (entry && entry.pitch) || 1.0;
+
+    let gotBoundary = false;
+    let started = false;
+    let finished = false;
+    const mySeq = cloudPlaybackSeq;
+
+    u.onstart = () => { started = true; };
+    u.onboundary = e => {
+      if (mySeq !== cloudPlaybackSeq) return;
+      if (e.name === 'word' || typeof e.charIndex === 'number') {
+        gotBoundary = true;
+        highlightAtChar(baseOffset + e.charIndex);
+      }
+    };
+    u.onend = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(speakTicker);
+      speakTicker = null;
+      if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
+    };
+    u.onerror = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(speakTicker);
+      speakTicker = null;
+      if (mySeq !== cloudPlaybackSeq) return;
+      if (!started && onFailCb) onFailCb();
+      else if (onDoneCb) onDoneCb();
+    };
+
+    // Short delay after cancel() prevents Chrome/Edge/Android silent-utterance bug
+    setTimeout(() => {
+      if (mySeq !== cloudPlaybackSeq) return;
+      try {
+        speechSynthesis.resume();
+        speechSynthesis.speak(u);
+      } catch (e) {
+        if (onFailCb) onFailCb();
+        else if (onDoneCb) onDoneCb();
+      }
+    }, 35);
+
+    // If browser silently dropped utterance (no voice installed for lang), trigger onFailCb quickly
+    if (onFailCb) {
+      setTimeout(() => {
+        if (mySeq !== cloudPlaybackSeq || started || finished) return;
+        if (!speechSynthesis.speaking) {
+          finished = true;
+          clearInterval(speakTicker);
+          speakTicker = null;
+          onFailCb();
+        }
+      }, 900);
+    }
+
+    // Smooth word highlight fallback when browser doesn't emit onboundary
+    const estMs = Math.max(1200, (text.length / (13 * u.rate)) * 1000);
+    const startedAt = Date.now();
+    speakTicker = setInterval(() => {
+      if (gotBoundary || !speaking || paused || mySeq !== cloudPlaybackSeq) return;
+      const frac = Math.min(0.99, (Date.now() - startedAt) / estMs);
+      highlightAtChar(baseOffset + Math.floor(frac * text.length));
+    }, 120);
   }
 
-  function speakTextCloudOnline(text, langCode, baseOffset, rateMul, onDoneCb) {
-    const mySeq = ++cloudPlaybackSeq;
+  async function speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, onFailCb) {
+    const mySeq = cloudPlaybackSeq;
     const chunks = splitTtsChunks(text, 165);
     if (!chunks.length) { if (onDoneCb) onDoneCb(); return; }
-    const tl = mapCloudTtsLang(langCode);
-    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * (rateMul || 1.0)));
+    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
 
-    let idx = 0;
-    const playNextChunk = () => {
+    for (let i = 0; i < chunks.length; i++) {
       if (mySeq !== cloudPlaybackSeq) return;
-      if (idx >= chunks.length) {
-        activeAudio = null;
-        clearInterval(speakTicker);
-        speakTicker = null;
-        if (onDoneCb) onDoneCb();
-        return;
-      }
-      const ch = chunks[idx++];
-      const urls = [
-        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(ch.text)}`,
-        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(ch.text)}`
-      ];
-
-      let urlTry = 0;
-      const tryPlayUrl = () => {
+      const ch = chunks[i];
+      const cacheKey = langCode + '|' + ch.text;
+      let dataUrl = ttsDataUrlCache[cacheKey];
+      if (!dataUrl) {
+        beginLoad();
+        const res = await callAppsScript('tts', { text: ch.text, lang: langCode });
+        endLoad();
         if (mySeq !== cloudPlaybackSeq) return;
-        if (urlTry >= urls.length) {
-          // Move to next chunk if both endpoints failed
-          playNextChunk();
-          return;
+        if (res && res.ok && res.audioBase64) {
+          dataUrl = 'data:audio/mpeg;base64,' + res.audioBase64;
+          ttsDataUrlCache[cacheKey] = dataUrl;
+        } else {
+          if (i === 0 && onFailCb) { onFailCb(); return; }
+          continue;
         }
-        const audio = new Audio();
-        audio.crossOrigin = null;
-        audio.referrerPolicy = 'no-referrer';
-        audio.preload = 'auto';
-        audio.src = urls[urlTry++];
+      }
+
+      await new Promise(resolve => {
+        if (mySeq !== cloudPlaybackSeq) { resolve(); return; }
+        const audio = new Audio(dataUrl);
         audio.playbackRate = effRate;
         activeAudio = audio;
-
         audio.ontimeupdate = () => {
           if (mySeq !== cloudPlaybackSeq || !speaking || paused) return;
           if (audio.duration && isFinite(audio.duration) && audio.duration > 0) {
@@ -2446,26 +2551,15 @@ function handle_(p, cb) {
             highlightAtChar(baseOffset + ch.offset + Math.floor(frac * ch.len));
           }
         };
-        audio.onended = () => {
-          if (mySeq !== cloudPlaybackSeq) return;
-          playNextChunk();
-        };
-        audio.onerror = () => {
-          if (mySeq !== cloudPlaybackSeq) return;
-          tryPlayUrl();
-        };
+        audio.onended = () => resolve();
+        audio.onerror = () => resolve();
         if (speaking && !paused) highlightAtChar(baseOffset + ch.offset);
         const p = audio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            if (mySeq !== cloudPlaybackSeq) return;
-            tryPlayUrl();
-          });
-        }
-      };
-      tryPlayUrl();
-    };
-    playNextChunk();
+        if (p && typeof p.catch === 'function') p.catch(() => resolve());
+      });
+    }
+    activeAudio = null;
+    if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
   }
 
   function speakTextBrowser(text, langCode, baseOffset, onDoneCb) {
@@ -2481,51 +2575,33 @@ function handle_(p, cb) {
     }
 
     const entry = pickBestVoiceEntry(langCode);
-    // Use Cloud Online TTS whenever selected voice is a Cloud Voice OR no local voice is installed for this language (e.g. Persian fa)
-    if (!entry || entry.type === 'cloud' || !entry.voice || !('speechSynthesis' in window)) {
-      speakTextCloudOnline(text, langCode, baseOffset, entry ? entry.rateMul : 1.0, onDoneCb);
+    const hasExactLocalVoice = !!(entry && entry.voice);
+
+    // 1) If device has a real voice for this language -> speak immediately via native engine with voice profile!
+    if (hasExactLocalVoice) {
+      speakViaNativeSpeech(text, langCode, baseOffset, entry, entry.voice, entry.voice.lang, onDoneCb, () => {
+        speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, onDoneCb);
+      });
       return;
     }
 
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = entry.voice;
-    u.lang = entry.voice.lang || langRow(langCode)[4];
-    u.rate = state.rate;
+    // 2) No local voice for this language (e.g. Persian fa on phones) ->
+    //    First try server-proxied online MP3 (CORS/ORB-free via Apps Script),
+    //    then fallback to native speechSynthesis (fa-IR -> ur/ar -> default) so it NEVER stays silent!
+    const fallbackNativeAny = () => {
+      const arFallback = (langCode === 'fa' || langCode === 'ur')
+        ? (getLocalVoicesForLang('ur')[0] || getLocalVoicesForLang('ar')[0] || null)
+        : null;
+      speakViaNativeSpeech(text, langCode, baseOffset, entry, null, langRow(langCode)[4], onDoneCb, () => {
+        if (arFallback) {
+          speakViaNativeSpeech(text, langCode, baseOffset, entry, arFallback, arFallback.lang, onDoneCb, onDoneCb);
+        } else {
+          speakViaNativeSpeech(text, langCode, baseOffset, entry, null, '', onDoneCb, onDoneCb);
+        }
+      });
+    };
 
-    let gotBoundary = false;
-    let started = false;
-    u.onstart = () => { started = true; };
-    u.onboundary = e => {
-      if (e.name === 'word' || typeof e.charIndex === 'number') {
-        gotBoundary = true;
-        highlightAtChar(baseOffset + e.charIndex);
-      }
-    };
-    u.onend = () => {
-      clearInterval(speakTicker);
-      speakTicker = null;
-      if (onDoneCb) onDoneCb();
-    };
-    u.onerror = () => {
-      clearInterval(speakTicker);
-      speakTicker = null;
-      // Seamless automatic fallback to Cloud Online TTS if local engine fails
-      if (!started) {
-        speakTextCloudOnline(text, langCode, baseOffset, 1.0, onDoneCb);
-      } else if (onDoneCb) {
-        onDoneCb();
-      }
-    };
-    speechSynthesis.speak(u);
-
-    // Fallback smooth word highlight if browser doesn't fire onboundary
-    const estMs = Math.max(1200, (text.length / (13 * state.rate)) * 1000);
-    const startedAt = Date.now();
-    speakTicker = setInterval(() => {
-      if (gotBoundary || !speaking || paused) return;
-      const frac = Math.min(0.99, (Date.now() - startedAt) / estMs);
-      highlightAtChar(baseOffset + Math.floor(frac * text.length));
-    }, 120);
+    speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, fallbackNativeAny);
   }
 
   async function onPlayClicked() {
@@ -3165,7 +3241,7 @@ function handle_(p, cb) {
     } catch (_) {}
 
     // 2) Fallback: GET ?payload=... (for non-password actions)
-    const safeGet = ['ping', 'testConnection', 'logVisit', 'activateVisitorCode', 'generateCodes', 'checkAccountEmail'].includes(action) ||
+    const safeGet = ['ping', 'testConnection', 'logVisit', 'activateVisitorCode', 'generateCodes', 'checkAccountEmail', 'tts'].includes(action) ||
       (action === 'verifyAccess' && !body.password);
     if (safeGet) {
       const getBody = Object.assign({}, body);
