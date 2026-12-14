@@ -984,7 +984,7 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
           <input id="settingsAdminPass" class="modal-input" type="password" dir="ltr" placeholder="كلمة السر">
           <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
             <button id="settingsAdminLoginBtn" class="btn-primary" style="flex:1;min-width:140px;" type="button">تسجيل الدخول كمدير</button>
-            <button id="firstTimeSetupBtn" class="btn-secondary" type="button" style="display:none;">إعداد الرابط لأول مرة</button>
+            <button id="firstTimeSetupBtn" class="btn-secondary" type="button" style="display:none;">إعداد الربط بـ Google Sheets لأول مرة (نسخ الكود والرابط)</button>
           </div>
           <div id="adminLoginStatus" class="admin-status-msg"></div>
         </div>
@@ -1414,7 +1414,7 @@ function handle_(p, cb) {
   // Default: logVisit
   return output_(withLock_(function() {
     const devId = String(p.deviceId || '').trim();
-    if (!devId) return { ok: true, active: true, activationStatus: 'مفعّل' };
+    if (!devId) return { ok: true, action: 'logVisit', active: true, activationStatus: 'مفعّل' };
 
     const uRow = findDeviceRow_(ush, devId);
     if (uRow > 0) {
@@ -1423,7 +1423,7 @@ function handle_(p, cb) {
       ush.getRange(uRow, 6).setValue(cnt);
       ush.getRange(uRow, 9).setValue(now);
       if (p.userName) ush.getRange(uRow, 3).setValue(String(p.userName));
-      return { ok: true, active: !isInactive_(status), activationStatus: status };
+      return { ok: true, action: 'logVisit', active: !isInactive_(status), activationStatus: status };
     }
 
     const vRow = findDeviceRow_(vsh, devId);
@@ -1433,7 +1433,7 @@ function handle_(p, cb) {
       vsh.getRange(vRow, 6).setValue(cnt);
       vsh.getRange(vRow, 9).setValue(now);
       if (p.userName) vsh.getRange(vRow, 3).setValue(String(p.userName));
-      return { ok: true, active: !isInactive_(status), activationStatus: status };
+      return { ok: true, action: 'logVisit', active: !isInactive_(status), activationStatus: status };
     }
 
     const rec = [
@@ -1443,7 +1443,7 @@ function handle_(p, cb) {
     ];
     vsh.insertRowAfter(1);
     vsh.getRange(2, 1, 1, VISITORS_HEADERS.length).setValues([rec]).setFontSize(12);
-    return { ok: true, active: true, activationStatus: 'مفعّل' };
+    return { ok: true, action: 'logVisit', active: true, activationStatus: 'مفعّل' };
   }), cb);
 }`;
 
@@ -2427,8 +2427,8 @@ function handle_(p, cb) {
     if ($('desktopRailStats')) $('desktopRailStats').textContent = statsLine;
     document.querySelectorAll('.nav-tab').forEach(btn => btn.classList.toggle('active', Number(btn.dataset.tab) === 4));
     $('settingsModal').classList.add('open');
-    if (focusSection === 'profile') {
-      const card = $('profileSettingsCard');
+    if (focusSection === 'profile' || focusSection === 'admin') {
+      const card = $(focusSection === 'admin' ? 'adminSettingsCard' : 'profileSettingsCard');
       if (card) {
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         card.classList.add('highlight-flash');
@@ -2659,7 +2659,7 @@ function handle_(p, cb) {
         : '';
       const previewCloseHtml = isPreviewMode
         ? '<button type="button" id="storiesDeactPreviewClose" style="margin-top:4px;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;border-radius:10px;padding:7px 12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">إغلاق المعاينة (وضع المدير)</button>'
-        : '';
+        : '<button type="button" id="storiesDeactAdminJump" style="margin-top:2px;border:0;background:transparent;color:#94a3b8;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">دخول المدير</button>';
 
       ov.innerHTML =
         '<div style="width:min(420px,94vw);background:linear-gradient(145deg,#ffffff,#fbf8ef);border:2px solid #d7c38a;border-radius:22px;padding:28px 22px;text-align:center;color:#1e332c;box-shadow:0 24px 64px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:14px">' +
@@ -2679,6 +2679,11 @@ function handle_(p, cb) {
 
       const prevClose = document.getElementById('storiesDeactPreviewClose');
       if (prevClose) prevClose.addEventListener('click', () => ov.remove());
+      const admJump = document.getElementById('storiesDeactAdminJump');
+      if (admJump) admJump.addEventListener('click', () => {
+        ov.remove();
+        openSettingsModal('admin');
+      });
 
       const retryBtn = document.getElementById('storiesDeactRetryBtn');
       if (retryBtn) {
@@ -2693,7 +2698,7 @@ function handle_(p, cb) {
           }
           try {
             const checkRes = await callAppsScript('logVisit', payload || getVisitPayload());
-            if (checkRes && checkRes.ok && checkRes.active !== false && !isInactiveStatusValue(checkRes.activationStatus)) {
+            if (checkRes && checkRes.ok && (!checkRes.activationStatus || !isInactiveStatusValue(checkRes.activationStatus))) {
               try { localStorage.removeItem('stories_deact_try_v1'); localStorage.removeItem('stories_deact_locked_v1'); } catch (_) {}
               ov.remove();
               return;
@@ -2752,17 +2757,15 @@ function handle_(p, cb) {
 
   async function logVisitorSilentlyOnStartup() {
     if (state.isAdmin) return;
-    if (!state.gasUrl) return;
+    if (!state.gasUrl) {
+      try { localStorage.removeItem('stories_deact_locked_v1'); localStorage.removeItem('stories_deact_try_v1'); } catch (_) {}
+      return;
+    }
     const payload = getVisitPayload();
-    try {
-      if (localStorage.getItem('stories_deact_locked_v1') === '1') {
-        showVisitorDeactivatedOverlay(payload, false);
-      }
-    } catch (_) {}
-
     const res = await callAppsScript('logVisit', payload);
     if (res && res.ok) {
-      if (res.active === false || isInactiveStatusValue(res.activationStatus)) {
+      // Only lock if the sheet explicitly marked this user/device as غير مفعّل
+      if (res.activationStatus && isInactiveStatusValue(res.activationStatus)) {
         showVisitorDeactivatedOverlay(payload, false);
       } else {
         try { localStorage.removeItem('stories_deact_locked_v1'); localStorage.removeItem('stories_deact_try_v1'); } catch (_) {}
