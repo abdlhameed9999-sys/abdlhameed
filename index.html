@@ -2307,34 +2307,61 @@ function handle_(p, cb) {
   }
 
   // ==================== SMART TTS ENGINE (Browser Native + Neural Accent) ====================
-  function pickBestBrowserVoice(langCode) {
-    if (!('speechSynthesis' in window)) return null;
-    const all = speechSynthesis.getVoices() || [];
+  const CLOUD_VOICE_PROFILES = [
+    { id: 'cloud:natural',  name: 'صوت سحابي طبيعي (إنترنت)',  sub: 'Online HD • الطبيعي',   rateMul: 1.00 },
+    { id: 'cloud:clear',    name: 'صوت سحابي واضح (إنترنت)',    sub: 'Online HD • نطق متأنٍ',  rateMul: 0.92 },
+    { id: 'cloud:warm',     name: 'صوت سحابي هادئ (إنترنت)',    sub: 'Online HD • قراءة قصصية', rateMul: 0.96 },
+    { id: 'cloud:fluent',   name: 'صوت سحابي فصيح (إنترنت)',    sub: 'Online HD • متوازن',     rateMul: 1.04 },
+    { id: 'cloud:lively',   name: 'صوت سحابي نشط (إنترنت)',     sub: 'Online HD • سريع وواضح', rateMul: 1.10 }
+  ];
+  let cloudPlaybackSeq = 0;
+
+  function getVoicesForLang(langCode) {
+    const all = ('speechSynthesis' in window) ? (speechSynthesis.getVoices() || []) : [];
+    const targetTag = langRow(langCode)[4].toLowerCase();
+    const localMatches = all
+      .filter(v => (v.lang || '').toLowerCase().startsWith(langCode.toLowerCase()))
+      .sort((a, b) => {
+        const sa = ((a.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(a.name) ? 3 : 0);
+        const sb = ((b.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(b.name) ? 3 : 0);
+        return sb - sa;
+      })
+      .slice(0, 5)
+      .map(v => ({ id: 'local:' + v.name, name: v.name, sub: v.lang, type: 'local', voice: v, rateMul: 1.0 }));
+
+    // Guarantee at least 5 selectable voices for EVERY language (combining local voices + Cloud Online HD voices)
+    const combined = localMatches.slice();
+    for (let i = 0; combined.length < 5 && i < CLOUD_VOICE_PROFILES.length; i++) {
+      const p = CLOUD_VOICE_PROFILES[i];
+      combined.push({ id: p.id, name: p.name, sub: `${langRow(langCode)[4]} • ${p.sub}`, type: 'cloud', voice: null, rateMul: p.rateMul });
+    }
+    return combined;
+  }
+
+  function pickBestVoiceEntry(langCode) {
+    const list = getVoicesForLang(langCode);
     const saved = state.voiceNameByLang[langCode];
     if (saved) {
-      const exact = all.find(v => v.name === saved);
+      const exact = list.find(x => x.id === saved || x.name === saved);
       if (exact) return exact;
     }
-    const targetTag = langRow(langCode)[4].toLowerCase(); // e.g. ar-sa, en-us
-    const matches = all.filter(v => (v.lang || '').toLowerCase().startsWith(langCode));
-    if (!matches.length) return null;
-    // Prefer exact locale (ar-SA for Fusha, en-US for natural English) and natural/neural/Google voices
-    const scored = matches.slice().sort((a, b) => {
-      const sa = ((a.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(a.name) ? 3 : 0);
-      const sb = ((b.lang||'').toLowerCase() === targetTag ? 4 : 0) + (/natural|neural|google|enhanced/i.test(b.name) ? 3 : 0);
-      return sb - sa;
-    });
-    return scored[0];
+    return list[0] || { id: 'cloud:natural', name: CLOUD_VOICE_PROFILES[0].name, sub: langRow(langCode)[4], type: 'cloud', voice: null, rateMul: 1.0 };
+  }
+
+  function pickBestBrowserVoice(langCode) {
+    const entry = pickBestVoiceEntry(langCode);
+    return entry && entry.type === 'local' ? entry.voice : null;
   }
 
   function stopAllPlayback() {
+    cloudPlaybackSeq++;
     clearInterval(speakTicker);
     speakTicker = null;
     if ('speechSynthesis' in window) {
       try { speechSynthesis.cancel(); } catch (e) {}
     }
     if (activeAudio) {
-      try { activeAudio.pause(); } catch (e) {}
+      try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {}
       activeAudio = null;
     }
     speaking = false;
@@ -2343,19 +2370,131 @@ function handle_(p, cb) {
     resetActiveDictBtn();
   }
 
+  function splitTtsChunks(text, maxLen) {
+    const chunks = [];
+    let pos = 0;
+    const n = text.length;
+    while (pos < n) {
+      while (pos < n && /\s/.test(text[pos])) pos++;
+      if (pos >= n) break;
+      let end = Math.min(n, pos + maxLen);
+      if (end < n) {
+        const sub = text.slice(pos, end);
+        const punctIdx = Math.max(sub.lastIndexOf('.'), sub.lastIndexOf('!'), sub.lastIndexOf('?'), sub.lastIndexOf('؟'), sub.lastIndexOf('،'), sub.lastIndexOf(','), sub.lastIndexOf('\n'));
+        if (punctIdx > maxLen * 0.45) {
+          end = pos + punctIdx + 1;
+        } else {
+          const spIdx = sub.lastIndexOf(' ');
+          if (spIdx > maxLen * 0.35) end = pos + spIdx;
+        }
+      }
+      const piece = text.slice(pos, end).trim();
+      if (piece) chunks.push({ text: piece, offset: pos, len: end - pos });
+      pos = end;
+    }
+    return chunks;
+  }
+
+  function mapCloudTtsLang(code) {
+    if (code === 'zh') return 'zh-CN';
+    return code || 'en';
+  }
+
+  function speakTextCloudOnline(text, langCode, baseOffset, rateMul, onDoneCb) {
+    const mySeq = ++cloudPlaybackSeq;
+    const chunks = splitTtsChunks(text, 165);
+    if (!chunks.length) { if (onDoneCb) onDoneCb(); return; }
+    const tl = mapCloudTtsLang(langCode);
+    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * (rateMul || 1.0)));
+
+    let idx = 0;
+    const playNextChunk = () => {
+      if (mySeq !== cloudPlaybackSeq) return;
+      if (idx >= chunks.length) {
+        activeAudio = null;
+        clearInterval(speakTicker);
+        speakTicker = null;
+        if (onDoneCb) onDoneCb();
+        return;
+      }
+      const ch = chunks[idx++];
+      const urls = [
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(ch.text)}`,
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(ch.text)}`
+      ];
+
+      let urlTry = 0;
+      const tryPlayUrl = () => {
+        if (mySeq !== cloudPlaybackSeq) return;
+        if (urlTry >= urls.length) {
+          // Move to next chunk if both endpoints failed
+          playNextChunk();
+          return;
+        }
+        const audio = new Audio();
+        audio.crossOrigin = null;
+        audio.referrerPolicy = 'no-referrer';
+        audio.preload = 'auto';
+        audio.src = urls[urlTry++];
+        audio.playbackRate = effRate;
+        activeAudio = audio;
+
+        audio.ontimeupdate = () => {
+          if (mySeq !== cloudPlaybackSeq || !speaking || paused) return;
+          if (audio.duration && isFinite(audio.duration) && audio.duration > 0) {
+            const frac = Math.min(0.99, audio.currentTime / audio.duration);
+            highlightAtChar(baseOffset + ch.offset + Math.floor(frac * ch.len));
+          }
+        };
+        audio.onended = () => {
+          if (mySeq !== cloudPlaybackSeq) return;
+          playNextChunk();
+        };
+        audio.onerror = () => {
+          if (mySeq !== cloudPlaybackSeq) return;
+          tryPlayUrl();
+        };
+        if (speaking && !paused) highlightAtChar(baseOffset + ch.offset);
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            if (mySeq !== cloudPlaybackSeq) return;
+            tryPlayUrl();
+          });
+        }
+      };
+      tryPlayUrl();
+    };
+    playNextChunk();
+  }
+
   function speakTextBrowser(text, langCode, baseOffset, onDoneCb) {
-    if (!('speechSynthesis' in window)) {
-      if (onDoneCb) onDoneCb();
+    cloudPlaybackSeq++;
+    clearInterval(speakTicker);
+    speakTicker = null;
+    if ('speechSynthesis' in window) {
+      try { speechSynthesis.cancel(); } catch (e) {}
+    }
+    if (activeAudio) {
+      try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {}
+      activeAudio = null;
+    }
+
+    const entry = pickBestVoiceEntry(langCode);
+    // Use Cloud Online TTS whenever selected voice is a Cloud Voice OR no local voice is installed for this language (e.g. Persian fa)
+    if (!entry || entry.type === 'cloud' || !entry.voice || !('speechSynthesis' in window)) {
+      speakTextCloudOnline(text, langCode, baseOffset, entry ? entry.rateMul : 1.0, onDoneCb);
       return;
     }
-    speechSynthesis.cancel();
+
     const u = new SpeechSynthesisUtterance(text);
-    const v = pickBestBrowserVoice(langCode);
-    if (v) u.voice = v;
-    u.lang = v ? v.lang : langRow(langCode)[4];
+    u.voice = entry.voice;
+    u.lang = entry.voice.lang || langRow(langCode)[4];
     u.rate = state.rate;
 
     let gotBoundary = false;
+    let started = false;
+    u.onstart = () => { started = true; };
     u.onboundary = e => {
       if (e.name === 'word' || typeof e.charIndex === 'number') {
         gotBoundary = true;
@@ -2370,7 +2509,12 @@ function handle_(p, cb) {
     u.onerror = () => {
       clearInterval(speakTicker);
       speakTicker = null;
-      if (onDoneCb) onDoneCb();
+      // Seamless automatic fallback to Cloud Online TTS if local engine fails
+      if (!started) {
+        speakTextCloudOnline(text, langCode, baseOffset, 1.0, onDoneCb);
+      } else if (onDoneCb) {
+        onDoneCb();
+      }
     };
     speechSynthesis.speak(u);
 
@@ -2391,8 +2535,10 @@ function handle_(p, cb) {
     if (speaking && !paused) {
       paused = true;
       selectedWordOffset = -1;
+      cloudPlaybackSeq++;
       clearInterval(speakTicker);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
+      if (activeAudio) { try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {} activeAudio = null; }
       $('playBtnText').textContent = t('play');
       return;
     }
@@ -2736,29 +2882,35 @@ function handle_(p, cb) {
 
   // ==================== SETTINGS VOICES ====================
   function updateVoiceSummary() {
-    const v = pickBestBrowserVoice(state.listenLang);
-    $('voiceSummaryText').textContent = langFullName(state.listenLang) + (v ? ' • ' + v.name : '');
+    const activeEntry = pickBestVoiceEntry(state.listenLang);
+    $('voiceSummaryText').textContent = langFullName(state.listenLang) + (activeEntry ? ' • ' + activeEntry.name : '');
     const list = $('voicesList');
-    const all = ('speechSynthesis' in window) ? (speechSynthesis.getVoices() || []) : [];
-    const matched = all.filter(x => (x.lang || '').toLowerCase().startsWith(state.listenLang)).slice(0, 6);
+    const matched = getVoicesForLang(state.listenLang);
     $('voicesHeaderText').textContent = `${t('voices')} — ${langFullName(state.listenLang)} (${matched.length})`;
     list.innerHTML = '';
-    matched.forEach(voice => {
-      const sel = v && v.name === voice.name;
+    matched.forEach(entry => {
+      const sel = activeEntry && activeEntry.id === entry.id;
       const row = document.createElement('div');
       row.className = 'voice-row' + (sel ? ' selected' : '');
-      row.innerHTML = `<div><div class="voice-name">${sel ? '✓ ' : ''}${escapeHtml(voice.name)}</div><div class="voice-sub">${escapeHtml(voice.lang)}</div></div>`;
+      row.innerHTML = `<div><div class="voice-name">${sel ? '✓ ' : ''}${escapeHtml(entry.name)}</div><div class="voice-sub">${escapeHtml(entry.sub)}</div></div>`;
       const prev = document.createElement('button');
       prev.className = 'preview-chip';
       prev.type = 'button';
       prev.textContent = t('preview');
       prev.addEventListener('click', e => {
         e.stopPropagation();
-        const sample = state.listenLang === 'ar' ? 'مرحباً، هذا مثال لصوتي.' : (state.listenLang === 'fa' ? 'این یک نمونه از صدای من است.' : 'This is a sample of my voice.');
+        const prevSaved = state.voiceNameByLang[state.listenLang];
+        state.voiceNameByLang[state.listenLang] = entry.id;
+        const sample = state.listenLang === 'ar'
+          ? 'مرحباً، هذا مثال لصوتي.'
+          : (state.listenLang === 'fa'
+            ? 'سلام، این یک نمونه از صدای من است.'
+            : 'Hello, this is a sample of my voice.');
         speakTextBrowser(sample, state.listenLang, 0, null);
+        state.voiceNameByLang[state.listenLang] = prevSaved;
       });
       row.addEventListener('click', () => {
-        state.voiceNameByLang[state.listenLang] = voice.name;
+        state.voiceNameByLang[state.listenLang] = entry.id;
         saveState();
         updateVoiceSummary();
       });
