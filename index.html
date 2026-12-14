@@ -701,6 +701,111 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
   .settings-desktop-full { grid-column: 1 / -1; }
 }
 
+
+/* Inline SVG icon alignment */
+.ui-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ui-ico svg { display: block; }
+
+/* Reader Split Panes: invisible wrapper on mobile (<= 860px) so mobile layout is 100% untouched */
+.reader-pane-input, .reader-pane-listen { display: contents; }
+.pane-hdr-desktop { display: none; }
+
+@media (min-width: 861px) {
+  #screenReader {
+    max-width: 1280px;
+  }
+  #screenReader.active {
+    display: grid;
+    grid-template-columns: minmax(320px, 0.92fr) minmax(440px, 1.28fr);
+    gap: 18px;
+    align-items: stretch;
+    min-height: 0;
+  }
+  .reader-pane-input, .reader-pane-listen {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 16px 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.14);
+  }
+  .pane-hdr-desktop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .pane-hdr-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .pane-hdr-title .ui-ico { color: var(--accent); }
+  .pane-hdr-sub { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+  /* Left/Start Pane (Input Text): Full-height comfortable writing area */
+  .reader-pane-input .input-card {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    background: var(--card2);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: none;
+    gap: 10px;
+  }
+  .reader-pane-input .story-input {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    font-size: 15.5px;
+    line-height: 1.75;
+    padding: 2px;
+  }
+  .reader-pane-input .input-tools-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .reader-pane-input .input-icon-btn {
+    width: 38px; height: 38px;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .reader-pane-input .input-icon-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Right/End Pane (Listen & Interactive Words): Language + Long Playback Bar on top, Words Flow fills middle, Meaning Bar at bottom */
+  .reader-pane-listen .lang-row { margin-top: 0; }
+  .reader-pane-listen .lang-picker-box { background: var(--card2); }
+  .reader-pane-listen .ctrl-row { margin-top: 10px; }
+  .reader-pane-listen .words-card {
+    flex: 1;
+    min-height: 0;
+    margin-top: 12px;
+    background: var(--card2);
+    border-radius: 15px;
+    padding: 18px 20px;
+    box-shadow: none;
+  }
+  .reader-pane-listen .meaning-row { margin-top: 12px; }
+}
+
 </style>
 </head>
 <body>
@@ -715,7 +820,7 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
         <span id="topbarAvatar" class="topbar-avatar">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         </span>
-        <span id="topbarUserName" class="topbar-username">ضيف</span>
+        <span id="topbarUserName" class="topbar-username">اكتب اسمك</span>
       </button>
       <button id="pwaInstallBtn" class="install-circle-btn" type="button" title="تثبيت التطبيق على الجهاز" aria-label="تثبيت التطبيق">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -735,79 +840,101 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
   <main class="main-body">
     <!-- Screen 0: Reader -->
     <section id="screenReader" class="screen active">
-      <div class="input-card">
-        <textarea id="storyInput" class="story-input" placeholder="الصق النص هنا بأي لغة"></textarea>
-        <!-- Exact order from text toward outer edge: Mic -> Paste -> Trash (Trash at outer edge) -->
-        <div style="position:relative;display:flex;align-items:center;">
-          <button id="micBtn" class="input-icon-btn accent" type="button" title="إملاء صوتي">
+      <!-- Pane 1: Written / Pasted Text (Left/Start on Desktop, normal top input on Mobile) -->
+      <div class="reader-pane-input">
+        <div class="pane-hdr-desktop">
+          <span class="pane-hdr-title">
+            <span class="ui-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+            <span>النص المكتوب أو الملصوق</span>
+          </span>
+          <span class="pane-hdr-sub">كتابة • لصق • إملاء صوتي</span>
+        </div>
+        <div class="input-card">
+          <textarea id="storyInput" class="story-input" placeholder="الصق النص هنا بأي لغة"></textarea>
+          <!-- Exact order from text toward outer edge: Mic -> Paste -> Trash (Trash at outer edge) -->
+          <div class="input-tools-row" style="display:flex;align-items:center;gap:2px;">
+            <div style="position:relative;display:flex;align-items:center;">
+              <button id="micBtn" class="input-icon-btn accent" type="button" title="إملاء صوتي">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" x2="12" y1="19" y2="22"/>
+                </svg>
+              </button>
+              <div id="voicePopup" class="popup-menu"></div>
+            </div>
+            <button id="pasteBtn" class="input-icon-btn" type="button" title="لصق">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                <path d="M9 12h6"/><path d="M9 16h4"/>
+              </svg>
+            </button>
+            <button id="trashBtn" class="input-icon-btn" type="button" title="مسح">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18"/>
+                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+                <line x1="10" x2="10" y1="11" y2="17"/>
+                <line x1="14" x2="14" y1="11" y2="17"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane 2: Listening Controls + Interactive Words + Meaning Bar -->
+      <div class="reader-pane-listen">
+        <div class="pane-hdr-desktop">
+          <span class="pane-hdr-title">
+            <span class="ui-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></span>
+            <span>النص المسموع والقراءة التفاعلية</span>
+          </span>
+          <span class="pane-hdr-sub">اضغط على أي كلمة للنطق والمعنى</span>
+        </div>
+
+        <!-- Listen Language Row -->
+        <div class="lang-row">
+          <span id="listenLangLabel" class="lang-row-label">استماع النص باللغة</span>
+          <div class="lang-picker-wrap">
+            <div class="lang-picker-box">
+              <input id="listenLangSearch" class="lang-search-input" type="text" autocomplete="off" placeholder="ابحث أو اختر لغة…">
+              <button id="listenLangArrow" class="lang-arrow-btn" type="button">▾</button>
+            </div>
+            <div id="listenLangDrop" class="lang-dropdown"></div>
+          </div>
+        </div>
+
+        <!-- Playback Row -->
+        <div class="ctrl-row">
+          <button id="playBtn" class="play-btn" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="2" width="6" height="11" rx="3"/>
-              <path d="M5 10a7 7 0 0 0 14 0"/>
-              <line x1="12" y1="17" x2="12" y2="21"/>
-              <line x1="8" y1="21" x2="16" y2="21"/>
+              <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>
+            </svg>
+            <span id="playBtnText">تشغيل</span>
+          </button>
+          <button id="restartBtn" class="restart-btn" type="button" title="من الأول">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
             </svg>
           </button>
-          <div id="voicePopup" class="popup-menu"></div>
-        </div>
-        <button id="pasteBtn" class="input-icon-btn" type="button" title="لصق">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
-            <rect x="8" y="2" width="8" height="4" rx="1"/>
-          </svg>
-        </button>
-        <button id="trashBtn" class="input-icon-btn" type="button" title="مسح">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"/>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-            <path d="M10 11v6"/><path d="M14 11v6"/>
-            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-          </svg>
-        </button>
-      </div>
-
-      <!-- Listen Language Row -->
-      <div class="lang-row">
-        <span id="listenLangLabel" class="lang-row-label">استماع النص باللغة</span>
-        <div class="lang-picker-wrap">
-          <div class="lang-picker-box">
-            <input id="listenLangSearch" class="lang-search-input" type="text" autocomplete="off" placeholder="ابحث أو اختر لغة…">
-            <button id="listenLangArrow" class="lang-arrow-btn" type="button">▾</button>
+          <div class="speed-wrap">
+            <button id="speedBtn" class="speed-btn" type="button">0.7x ▾</button>
+            <div id="speedPopup" class="popup-menu"></div>
           </div>
-          <div id="listenLangDrop" class="lang-dropdown"></div>
         </div>
-      </div>
 
-      <!-- Playback Row -->
-      <div class="ctrl-row">
-        <button id="playBtn" class="play-btn" type="button">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
-            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="currentColor"/>
-            <path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" fill="currentColor"/>
-          </svg>
-          <span id="playBtnText">تشغيل</span>
-        </button>
-        <button id="restartBtn" class="restart-btn" type="button" title="من الأول">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-            <polyline points="3 3 3 8 8 8"/>
-          </svg>
-        </button>
-        <div class="speed-wrap">
-          <button id="speedBtn" class="speed-btn" type="button">0.7x ▾</button>
-          <div id="speedPopup" class="popup-menu"></div>
+        <!-- Interactive Words -->
+        <div id="wordsCard" class="words-card">
+          <div id="wordsFlow" class="words-flow"></div>
         </div>
-      </div>
 
-      <!-- Interactive Words -->
-      <div id="wordsCard" class="words-card">
-        <div id="wordsFlow" class="words-flow"></div>
-      </div>
-
-      <!-- Bottom Word Meaning Bar -->
-      <div class="meaning-row">
-        <div id="meaningText" class="meaning-text">اضغط على أي كلمة لسماعها ومعرفة معناها</div>
-        <button id="addWordBtn" class="add-word-btn" type="button">أضف لكلماتي</button>
+        <!-- Bottom Word Meaning Bar -->
+        <div class="meaning-row">
+          <div id="meaningText" class="meaning-text">اضغط على أي كلمة لسماعها ومعرفة معناها</div>
+          <button id="addWordBtn" class="add-word-btn" type="button">أضف لكلماتي</button>
+        </div>
       </div>
     </section>
 
@@ -853,31 +980,31 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
     </div>
     <button class="nav-tab active" data-tab="0" type="button">
       <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></svg>
       </div>
       <span id="navLbl0" class="nav-label">النص</span>
     </button>
     <button class="nav-tab" data-tab="1" type="button">
       <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
       </div>
       <span id="navLbl1" class="nav-label">الترجمة</span>
     </button>
     <button class="nav-tab" data-tab="2" type="button">
       <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/><path d="M9 10h6"/></svg>
       </div>
       <span id="navLbl2" class="nav-label">كلماتي</span>
     </button>
     <button class="nav-tab" data-tab="3" type="button">
       <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
       </div>
       <span id="navLbl3" class="nav-label">مكتبتي</span>
     </button>
     <button class="nav-tab" data-tab="4" type="button">
       <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </div>
       <span id="navLbl4" class="nav-label">الإعدادات</span>
     </button>
@@ -902,19 +1029,28 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
       <!-- Profile Card (Photo + Display Name) -->
       <div id="profileSettingsCard" class="settings-card-box settings-desktop-full">
         <div class="settings-card-hdr">
-          <span>👤 الملف الشخصي</span>
+          <span style="display:inline-flex;align-items:center;gap:7px;">
+            <span class="ui-ico" style="color:var(--accent);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></span>
+            <span>الملف الشخصي</span>
+          </span>
           <span style="font-size:11px;color:var(--muted);font-weight:600;">تظهر الصورة والاسم في الشاشة الرئيسية</span>
         </div>
         <div class="profile-edit-row">
           <div id="profileAvatarPreview" class="profile-avatar-lg" title="اضغط لتغيير الصورة الشخصية">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
           </div>
           <input id="profileAvatarFile" type="file" accept="image/*" style="display:none;">
           <div class="profile-fields">
             <input id="profileNameInput" class="modal-input" type="text" maxlength="32" placeholder="اكتب اسمك هنا…" style="margin-top:0;height:38px;">
             <div class="profile-photo-actions">
-              <button id="changeAvatarBtn" class="mini-chip-btn" type="button">📷 تغيير الصورة</button>
-              <button id="removeAvatarBtn" class="mini-chip-btn danger" type="button" style="display:none;">حذف الصورة</button>
+              <button id="changeAvatarBtn" class="mini-chip-btn" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                <span>تغيير الصورة</span>
+              </button>
+              <button id="removeAvatarBtn" class="mini-chip-btn danger" type="button" style="display:none;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                <span>حذف الصورة</span>
+              </button>
             </div>
           </div>
         </div>
@@ -964,38 +1100,44 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
         <!-- Dark Mode Toggle -->
         <div id="darkToggleRow" class="theme-toggle-row">
           <span id="darkModeLabel" style="font-size:14px;font-weight:700;">الوضع الليلي</span>
-          <span id="darkModeIcon" class="theme-circle">🌙</span>
+          <span id="darkModeIcon" class="theme-circle"></span>
         </div>
       </div>
 
-      <!-- Admin Login & Google Sheets Permissions Card (Full Width) -->
+      <!-- Account Login Card (Discreet Two-Step: Email -> Password) -->
       <div id="adminSettingsCard" class="settings-card-box settings-desktop-full">
         <div class="settings-card-hdr">
-          <span>🔐 حساب المدير والربط بـ Google Sheets</span>
-          <span id="adminLoggedBadge" class="admin-badge" style="display:none;">مدير مفعّل ✓</span>
+          <span id="accountCardTitle" style="display:inline-flex;align-items:center;gap:7px;">
+            <span class="ui-ico" style="color:var(--accent);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg></span>
+            <span id="accountCardTitleText">تسجيل دخول بالحساب</span>
+          </span>
+          <span id="adminLoggedBadge" class="admin-badge" style="display:none;">متصل ✓</span>
         </div>
 
-        <!-- View A: Logged Out (Admin Login Form) -->
+        <!-- View A: Logged Out (Two-Step Email -> Password) -->
         <div id="adminLoginSection">
-          <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:6px;">
-            سجّل الدخول بإيميل وكلمة سر المدير المسجلين في تبويب <b>بيانات المدير</b> في Google Sheets لفتح صلاحيات إدارة المستخدمين ونسخ كود السكربت وتوليد الأكواد.
+          <div id="adminStep1Box">
+            <input id="settingsAdminEmail" class="modal-input" type="email" dir="ltr" placeholder="البريد الإلكتروني" style="margin-top:0;">
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button id="settingsAdminNextBtn" class="btn-primary" style="flex:1;" type="button">متابعة</button>
+            </div>
           </div>
-          <input id="settingsAdminEmail" class="modal-input" type="email" dir="ltr" placeholder="إيميل المدير">
-          <input id="settingsAdminPass" class="modal-input" type="password" dir="ltr" placeholder="كلمة السر">
-          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-            <button id="settingsAdminLoginBtn" class="btn-primary" style="flex:1;min-width:140px;" type="button">تسجيل الدخول كمدير</button>
-            <button id="firstTimeSetupBtn" class="btn-secondary" type="button" style="display:none;">إعداد الربط بـ Google Sheets لأول مرة (نسخ الكود والرابط)</button>
+          <div id="adminStep2Box" style="display:none;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12.5px;color:var(--muted);">
+              <span id="adminStep2EmailLabel" dir="ltr" style="font-weight:700;color:var(--text);"></span>
+              <button id="settingsAdminBackBtn" class="mini-chip-btn" type="button" style="height:26px;font-size:11px;">تغيير البريد</button>
+            </div>
+            <input id="settingsAdminPass" class="modal-input" type="password" dir="ltr" placeholder="كلمة السر" style="margin-top:0;">
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button id="settingsAdminLoginBtn" class="btn-primary" style="flex:1;" type="button">تسجيل الدخول</button>
+            </div>
           </div>
           <div id="adminLoginStatus" class="admin-status-msg"></div>
         </div>
 
-        <!-- View B: Logged In (Full Admin Permissions Panel) -->
+        <!-- View B: Logged In (Full Google Sheets & Codes Panel) -->
         <div id="adminControlPanel" style="display:none;">
-          <div style="font-size:12px;color:var(--muted);line-height:1.6;">
-            نفس نظام إدارة المهام: 3 تبويبات تلقائية (<b>الزوار والداخلين</b>، <b>المستخدمين</b>، <b>بيانات المدير</b>) بـ 17 عموداً. يفتح التطبيق للزوار تلقائياً مع تسجيل دخولهم، وإذا غيّرت حالة أي جهاز إلى <b>غير مفعّل</b> في الشيت تظهر له شاشة القفل فوراً.
-          </div>
-
-          <div class="settings-section-label">رابط Google Apps Script (Web App URL)</div>
+          <div class="settings-section-label" style="margin-top:2px;">رابط Google Apps Script (Web App URL)</div>
           <input id="gasUrlInput" class="modal-input" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec">
 
           <div class="settings-section-label">رقم واتساب للتفعيل (مع رمز الدولة)</div>
@@ -1007,20 +1149,29 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
           </div>
 
           <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-            <button id="genCodeBtn" class="btn-secondary" style="flex:1;min-width:130px;" type="button">🔑 توليد كود تفعيل جديد</button>
+            <button id="genCodeBtn" class="btn-secondary" style="flex:1;min-width:130px;display:inline-flex;align-items:center;justify-content:center;gap:6px;" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+              <span>توليد كود تفعيل جديد</span>
+            </button>
             <button id="previewLockBtn" class="btn-secondary" type="button">معاينة شاشة القفل</button>
           </div>
 
           <div id="genCodeBox" class="gen-code-box">
             <span id="genCodeVal" class="gen-code-val"></span>
-            <button id="copyGenCodeBtn" class="mini-chip-btn" type="button">📋 نسخ الكود</button>
+            <button id="copyGenCodeBtn" class="mini-chip-btn" type="button">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span>نسخ الكود</span>
+            </button>
           </div>
 
           <div class="settings-section-label" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span>كود Google Apps Script الجاهز (Code.gs)</span>
+            <span>كود Google Apps Script (Code.gs)</span>
             <div style="display:flex;gap:6px;">
               <button id="toggleGasPreviewBtn" class="mini-chip-btn" type="button">عرض</button>
-              <button id="copyGasCodeBtn" class="mini-chip-btn" type="button">📋 نسخ الكود</button>
+              <button id="copyGasCodeBtn" class="mini-chip-btn" type="button">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span>نسخ الكود</span>
+              </button>
             </div>
           </div>
           <pre id="gasCodePreview" class="code-pre"></pre>
@@ -1028,7 +1179,10 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
           <div id="sheetsCfgStatus" class="admin-status-msg"></div>
 
           <div style="display:flex;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-            <button id="adminLogoutBtn" class="mini-chip-btn danger" type="button">تسجيل الخروج من حساب المدير</button>
+            <button id="adminLogoutBtn" class="mini-chip-btn danger" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+              <span>تسجيل الخروج</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1050,15 +1204,15 @@ html[dir="ltr"] .profile-pill-btn { padding: 3px 4px 3px 12px; }
     </div>
     <div class="install-step-list">
       <div class="install-step-item">
-        <b>📱 أندرويد (Chrome / Edge):</b>
+        <b style="display:flex;align-items:center;gap:6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg> أندرويد (Chrome / Edge):</b>
         اضغط على قائمة المتصفح (⋮) بالأعلى ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».
       </div>
       <div class="install-step-item">
-        <b>🍎 آيفون وآيباد (Safari):</b>
+        <b style="display:flex;align-items:center;gap:6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/></svg> آيفون وآيباد (Safari):</b>
         اضغط على زر المشاركة (↑) بالأسفل ثم اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).
       </div>
       <div class="install-step-item">
-        <b>💻 الكمبيوتر واللابتوب (Chrome / Edge):</b>
+        <b style="display:flex;align-items:center;gap:6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg> الكمبيوتر واللابتوب (Chrome / Edge):</b>
         اضغط على أيقونة التثبيت في شريط العنوان بالأعلى، أو من قائمة المتصفح اختر «تثبيت Stories».
       </div>
     </div>
@@ -1753,13 +1907,17 @@ function handle_(p, cb) {
     } else {
       bgLayer.style.backgroundImage = '';
     }
-    $('darkModeIcon').textContent = state.dark ? '🌙' : '☀️';
+    $('darkModeIcon').innerHTML = state.dark
+      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
+      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
     document.querySelectorAll('.swatch-btn').forEach(btn => {
       const k = btn.getAttribute('data-bg');
       const isAct = k === state.bgTheme;
       btn.classList.toggle('active', isAct);
       if (k !== 'custom') btn.textContent = isAct ? '✓' : '';
-      else btn.textContent = isAct ? '🖼' : '+';
+      else btn.innerHTML = isAct
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>'
+        : '+';
     });
   }
 
@@ -2453,7 +2611,7 @@ function handle_(p, cb) {
   const DEFAULT_AVATAR_LG_SVG = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
 
   function renderProfileUi() {
-    const displayName = (state.userName || '').trim() || (state.uiLang === 'ar' ? 'ضيف' : 'Guest');
+    const displayName = (state.userName || '').trim() || (state.uiLang === 'ar' ? 'اكتب اسمك' : 'Your name');
     $('topbarUserName').textContent = displayName;
     if ($('profileNameInput') && document.activeElement !== $('profileNameInput')) {
       $('profileNameInput').value = state.userName || '';
@@ -2659,7 +2817,7 @@ function handle_(p, cb) {
         : '';
       const previewCloseHtml = isPreviewMode
         ? '<button type="button" id="storiesDeactPreviewClose" style="margin-top:4px;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;border-radius:10px;padding:7px 12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">إغلاق المعاينة (وضع المدير)</button>'
-        : '<button type="button" id="storiesDeactAdminJump" style="margin-top:2px;border:0;background:transparent;color:#94a3b8;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">دخول المدير</button>';
+        : '<button type="button" id="storiesDeactAdminJump" style="margin-top:2px;border:0;background:transparent;color:#94a3b8;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">تسجيل دخول بالحساب</button>';
 
       ov.innerHTML =
         '<div style="width:min(420px,94vw);background:linear-gradient(145deg,#ffffff,#fbf8ef);border:2px solid #d7c38a;border-radius:22px;padding:28px 22px;text-align:center;color:#1e332c;box-shadow:0 24px 64px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:14px">' +
@@ -2743,15 +2901,26 @@ function handle_(p, cb) {
     renderOv();
   }
 
+  function resetAccountLoginSteps() {
+    if ($('adminStep1Box')) $('adminStep1Box').style.display = 'block';
+    if ($('adminStep2Box')) $('adminStep2Box').style.display = 'none';
+    if ($('settingsAdminPass')) $('settingsAdminPass').value = '';
+    if ($('adminLoginStatus')) $('adminLoginStatus').textContent = '';
+  }
+
   function renderAdminPanelState() {
     const isAdmin = !!state.isAdmin;
     $('adminLoggedBadge').style.display = isAdmin ? 'inline-flex' : 'none';
     $('adminLoginSection').style.display = isAdmin ? 'none' : 'block';
     $('adminControlPanel').style.display = isAdmin ? 'block' : 'none';
-    $('firstTimeSetupBtn').style.display = (!isAdmin && !state.gasUrl) ? 'inline-flex' : 'none';
+    if ($('accountCardTitleText')) {
+      $('accountCardTitleText').textContent = isAdmin ? 'إعدادات الربط والحساب' : 'تسجيل دخول بالحساب';
+    }
     if (isAdmin) {
       $('gasUrlInput').value = state.gasUrl || '';
       $('waPhoneInput').value = state.waPhone || DEFAULT_WA_PHONE;
+    } else {
+      resetAccountLoginSteps();
     }
   }
 
@@ -3063,21 +3232,37 @@ function handle_(p, cb) {
       reader.readAsDataURL(file);
     });
 
-    // Admin Login inside Settings
-    $('firstTimeSetupBtn').addEventListener('click', () => {
-      state.isAdmin = true;
-      saveState();
-      renderAdminPanelState();
+    // Two-Step Discreet Account Login inside Settings (Email -> Password)
+    const goToPassStep = () => {
+      const email = $('settingsAdminEmail').value.trim();
+      const st = $('adminLoginStatus');
+      st.classList.remove('err');
+      if (!email || !email.includes('@')) {
+        st.classList.add('err');
+        st.textContent = 'يرجى إدخال بريد إلكتروني صحيح.';
+        return;
+      }
+      st.textContent = '';
+      $('adminStep2EmailLabel').textContent = email;
+      $('adminStep1Box').style.display = 'none';
+      $('adminStep2Box').style.display = 'block';
+      $('settingsAdminPass').focus();
+    };
+    $('settingsAdminNextBtn').addEventListener('click', goToPassStep);
+    $('settingsAdminEmail').addEventListener('keydown', e => { if (e.key === 'Enter') goToPassStep(); });
+    $('settingsAdminBackBtn').addEventListener('click', () => {
+      resetAccountLoginSteps();
+      $('settingsAdminEmail').focus();
     });
 
-    $('settingsAdminLoginBtn').addEventListener('click', async () => {
+    const submitAccountLogin = async () => {
       const email = $('settingsAdminEmail').value.trim();
       const password = $('settingsAdminPass').value.trim();
       const st = $('adminLoginStatus');
       st.classList.remove('err');
       if (!email || !password) {
         st.classList.add('err');
-        st.textContent = 'يرجى إدخال إيميل وكلمة سر المدير.';
+        st.textContent = 'يرجى إدخال كلمة السر.';
         return;
       }
       if (!state.gasUrl) {
@@ -3085,10 +3270,9 @@ function handle_(p, cb) {
         state.adminEmail = email;
         saveState();
         renderAdminPanelState();
-        st.textContent = '';
         return;
       }
-      st.textContent = 'جارٍ التحقق من بيانات المدير…';
+      st.textContent = 'جارٍ التحقق…';
       const r = await callAppsScript('verifyAccess', { email, password });
       if (r && r.ok && r.allowed) {
         state.isAdmin = true;
@@ -3100,9 +3284,11 @@ function handle_(p, cb) {
         renderAdminPanelState();
       } else {
         st.classList.add('err');
-        st.textContent = (r && r.message) || 'بيانات المدير غير صحيحة.';
+        st.textContent = (r && r.message) || 'بيانات الدخول غير صحيحة.';
       }
-    });
+    };
+    $('settingsAdminLoginBtn').addEventListener('click', submitAccountLogin);
+    $('settingsAdminPass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAccountLogin(); });
 
     $('adminLogoutBtn').addEventListener('click', () => {
       state.isAdmin = false;
