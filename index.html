@@ -2326,15 +2326,68 @@ function handle_(p, cb) {
   }
 
   // ==================== SMART TTS ENGINE (Browser Native + Neural Accent) ====================
+  const NEURAL_TTS_URL = 'https://zyraxonai.lovable.app/api/public/tts';
   const VOICE_STYLE_SLOTS = [
-    { id: 'slot:natural', name: 'الصوت 1 — الطبيعي',       sub: 'نطق متوازن وواضح',      pitch: 1.00, rateMul: 1.00, gender: 'any' },
-    { id: 'slot:slow',    name: 'الصوت 2 — نطق متأنٍ',       sub: 'هادئ وواضح للمبتدئين',  pitch: 0.96, rateMul: 0.86, gender: 'any' },
-    { id: 'slot:male',    name: 'الصوت 3 — صوت رجل',         sub: 'نبرة دافئة وعميقة',     pitch: 0.80, rateMul: 0.96, gender: 'male' },
-    { id: 'slot:female',  name: 'الصوت 4 — صوت امرأة',       sub: 'نبرة ناعمة وواضحة',     pitch: 1.18, rateMul: 1.00, gender: 'female' },
-    { id: 'slot:lively',  name: 'الصوت 5 — نطق سريع وحيوي',  sub: 'إيقاع نشط للقراءة',     pitch: 1.06, rateMul: 1.14, gender: 'any' }
+    { id: 'slot:natural', name: 'الصوت 1 — الطبيعي',       sub: 'نطق متوازن وواضح',      gender: 'female', pitch: 1.00, rateMul: 1.00 },
+    { id: 'slot:male',    name: 'الصوت 2 — صوت رجل',         sub: 'نبرة دافئة وعميقة',     gender: 'male',   pitch: 0.85, rateMul: 1.00 },
+    { id: 'slot:female',  name: 'الصوت 3 — صوت امرأة',       sub: 'نبرة ناعمة وواضحة',     gender: 'female', pitch: 1.12, rateMul: 0.96 },
+    { id: 'slot:slow',    name: 'الصوت 4 — نطق متأنٍ',       sub: 'هادئ وواضح للمبتدئين',  gender: 'male',   pitch: 0.96, rateMul: 0.85 },
+    { id: 'slot:lively',  name: 'الصوت 5 — نطق سريع وحيوي',  sub: 'إيقاع نشط للقراءة',     gender: 'female', pitch: 1.04, rateMul: 1.12 }
   ];
-  const ttsDataUrlCache = {};
+
+  // Persistent RAM + IndexedDB Audio Cache (Load Once -> Instant 0ms Replay Forever!)
+  const ttsBlobUrlCache = {};
+  const ttsInFlight = {};
   let cloudPlaybackSeq = 0;
+
+  // Single reusable Audio element unlocked on user gesture so Android & iOS NEVER block playback after async fetch
+  const sharedAudioPlayer = new Audio();
+  sharedAudioPlayer.preload = 'auto';
+  const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  let audioUnlocked = false;
+  function unlockSharedAudio() {
+    if (audioUnlocked) return;
+    try {
+      sharedAudioPlayer.src = SILENT_WAV;
+      const p = sharedAudioPlayer.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => { sharedAudioPlayer.pause(); audioUnlocked = true; }).catch(() => {});
+      } else {
+        audioUnlocked = true;
+      }
+    } catch (_) {}
+  }
+
+  function idbGetTtsBlob(key) {
+    return new Promise(resolve => {
+      try {
+        const req = indexedDB.open('stories_assets', 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+        req.onsuccess = () => {
+          try {
+            const tx = req.result.transaction('kv', 'readonly');
+            const g = tx.objectStore('kv').get('tts:' + key);
+            g.onsuccess = () => resolve(g.result || null);
+            g.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        };
+        req.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+
+  function idbSaveTtsBlob(key, blob) {
+    try {
+      const req = indexedDB.open('stories_assets', 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+      req.onsuccess = () => {
+        try {
+          const tx = req.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(blob, 'tts:' + key);
+        } catch (_) {}
+      };
+    } catch (_) {}
+  }
 
   function getLocalVoicesForLang(langCode) {
     if (!('speechSynthesis' in window)) return [];
@@ -2350,32 +2403,15 @@ function handle_(p, cb) {
       });
   }
 
-  function pickLocalVoiceForSlot(localVoices, slot, idx) {
-    if (!localVoices.length) return null;
-    if (slot.gender === 'male') {
-      const m = localVoices.find(v => /male|david|farid|hamed|naayf|shakir|tarik|mark|george|daniel|guy|andrew/i.test(v.name));
-      if (m) return m;
-    }
-    if (slot.gender === 'female') {
-      const f = localVoices.find(v => /female|zira|dilara|salma|zariyah|hoda|laila|samantha|aria|jenny|sara|emma|ava/i.test(v.name));
-      if (f) return f;
-    }
-    return localVoices[idx % localVoices.length];
-  }
-
   function getVoicesForLang(langCode) {
-    const localVoices = getLocalVoicesForLang(langCode);
-    return VOICE_STYLE_SLOTS.map((slot, idx) => {
-      const matchedVoice = pickLocalVoiceForSlot(localVoices, slot, idx);
-      return {
-        id: slot.id,
-        name: slot.name,
-        sub: matchedVoice ? `${slot.sub} • ${matchedVoice.name}` : slot.sub,
-        pitch: slot.pitch,
-        rateMul: slot.rateMul,
-        voice: matchedVoice
-      };
-    });
+    return VOICE_STYLE_SLOTS.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      sub: `${langFullName(langCode)} • ${slot.sub}`,
+      gender: slot.gender,
+      pitch: slot.pitch,
+      rateMul: slot.rateMul
+    }));
   }
 
   function pickBestVoiceEntry(langCode) {
@@ -2389,8 +2425,7 @@ function handle_(p, cb) {
   }
 
   function pickBestBrowserVoice(langCode) {
-    const entry = pickBestVoiceEntry(langCode);
-    return entry ? entry.voice : null;
+    return getLocalVoicesForLang(langCode)[0] || null;
   }
 
   function stopAllPlayback() {
@@ -2400,10 +2435,13 @@ function handle_(p, cb) {
     if ('speechSynthesis' in window) {
       try { speechSynthesis.cancel(); } catch (e) {}
     }
-    if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {}
-      activeAudio = null;
-    }
+    try {
+      sharedAudioPlayer.pause();
+      sharedAudioPlayer.ontimeupdate = null;
+      sharedAudioPlayer.onended = null;
+      sharedAudioPlayer.onerror = null;
+    } catch (e) {}
+    activeAudio = null;
     speaking = false;
     paused = false;
     $('playBtnText').textContent = t('play');
@@ -2435,26 +2473,72 @@ function handle_(p, cb) {
     return chunks;
   }
 
-  function speakViaNativeSpeech(text, langCode, baseOffset, entry, fallbackVoice, fallbackLangTag, onDoneCb, onFailCb) {
+  async function fetchNeuralAudioUrl(text, langCode, gender, showSpinner) {
+    const clean = (text || '').trim();
+    if (!clean) return null;
+    const locale = langRow(langCode)[4] || 'en-US';
+    const g = gender === 'male' ? 'male' : 'female';
+    const cacheKey = `${locale}|${g}|${clean}`;
+
+    // 1) Instant RAM hit (0ms, zero spinner!)
+    if (ttsBlobUrlCache[cacheKey]) return ttsBlobUrlCache[cacheKey];
+
+    // 2) Instant IndexedDB hit (0ms, zero network, survives reloads!)
+    const storedBlob = await idbGetTtsBlob(cacheKey);
+    if (storedBlob instanceof Blob && storedBlob.size > 400) {
+      const url = URL.createObjectURL(storedBlob);
+      ttsBlobUrlCache[cacheKey] = url;
+      return url;
+    }
+
+    // 3) Deduplicate concurrent fetches for same chunk
+    if (ttsInFlight[cacheKey]) return await ttsInFlight[cacheKey];
+
+    const promise = (async () => {
+      if (showSpinner) beginLoad();
+      try {
+        const res = await fetch(NEURAL_TTS_URL, {
+          method: 'POST',
+          mode: 'cors',
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Accept': 'audio/mpeg,*/*' },
+          body: JSON.stringify({ text: clean, locale, gender: g })
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob && blob.size > 400) {
+            const url = URL.createObjectURL(blob);
+            ttsBlobUrlCache[cacheKey] = url;
+            idbSaveTtsBlob(cacheKey, blob);
+            return url;
+          }
+        }
+      } catch (_) {}
+      finally {
+        if (showSpinner) endLoad();
+        delete ttsInFlight[cacheKey];
+      }
+      return null;
+    })();
+
+    ttsInFlight[cacheKey] = promise;
+    return await promise;
+  }
+
+  function speakViaNativeFallback(text, langCode, baseOffset, entry, onDoneCb) {
     if (!('speechSynthesis' in window)) {
-      if (onFailCb) onFailCb();
-      else if (onDoneCb) onDoneCb();
+      if (onDoneCb) onDoneCb();
       return;
     }
     try { speechSynthesis.cancel(); } catch (e) {}
     const u = new SpeechSynthesisUtterance(text);
-    const v = fallbackVoice || (entry && entry.voice) || null;
-    if (v) u.voice = v;
-    u.lang = fallbackLangTag || (v && v.lang) || langRow(langCode)[4];
+    const localV = getLocalVoicesForLang(langCode)[0] || null;
+    if (localV) u.voice = localV;
+    u.lang = (localV && localV.lang) || langRow(langCode)[4];
     u.rate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
     u.pitch = (entry && entry.pitch) || 1.0;
-
-    let gotBoundary = false;
-    let started = false;
-    let finished = false;
     const mySeq = cloudPlaybackSeq;
+    let gotBoundary = false;
 
-    u.onstart = () => { started = true; };
     u.onboundary = e => {
       if (mySeq !== cloudPlaybackSeq) return;
       if (e.name === 'word' || typeof e.charIndex === 'number') {
@@ -2463,48 +2547,20 @@ function handle_(p, cb) {
       }
     };
     u.onend = () => {
-      if (finished) return;
-      finished = true;
       clearInterval(speakTicker);
       speakTicker = null;
       if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
     };
     u.onerror = () => {
-      if (finished) return;
-      finished = true;
       clearInterval(speakTicker);
       speakTicker = null;
-      if (mySeq !== cloudPlaybackSeq) return;
-      if (!started && onFailCb) onFailCb();
-      else if (onDoneCb) onDoneCb();
+      if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
     };
-
-    // Short delay after cancel() prevents Chrome/Edge/Android silent-utterance bug
     setTimeout(() => {
       if (mySeq !== cloudPlaybackSeq) return;
-      try {
-        speechSynthesis.resume();
-        speechSynthesis.speak(u);
-      } catch (e) {
-        if (onFailCb) onFailCb();
-        else if (onDoneCb) onDoneCb();
-      }
-    }, 35);
+      try { speechSynthesis.resume(); speechSynthesis.speak(u); } catch (_) { if (onDoneCb) onDoneCb(); }
+    }, 30);
 
-    // If browser silently dropped utterance (no voice installed for lang), trigger onFailCb quickly
-    if (onFailCb) {
-      setTimeout(() => {
-        if (mySeq !== cloudPlaybackSeq || started || finished) return;
-        if (!speechSynthesis.speaking) {
-          finished = true;
-          clearInterval(speakTicker);
-          speakTicker = null;
-          onFailCb();
-        }
-      }, 900);
-    }
-
-    // Smooth word highlight fallback when browser doesn't emit onboundary
     const estMs = Math.max(1200, (text.length / (13 * u.rate)) * 1000);
     const startedAt = Date.now();
     speakTicker = setInterval(() => {
@@ -2514,94 +2570,81 @@ function handle_(p, cb) {
     }, 120);
   }
 
-  async function speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, onFailCb) {
-    const mySeq = cloudPlaybackSeq;
-    const chunks = splitTtsChunks(text, 165);
-    if (!chunks.length) { if (onDoneCb) onDoneCb(); return; }
-    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
-
-    for (let i = 0; i < chunks.length; i++) {
-      if (mySeq !== cloudPlaybackSeq) return;
-      const ch = chunks[i];
-      const cacheKey = langCode + '|' + ch.text;
-      let dataUrl = ttsDataUrlCache[cacheKey];
-      if (!dataUrl) {
-        beginLoad();
-        const res = await callAppsScript('tts', { text: ch.text, lang: langCode });
-        endLoad();
-        if (mySeq !== cloudPlaybackSeq) return;
-        if (res && res.ok && res.audioBase64) {
-          dataUrl = 'data:audio/mpeg;base64,' + res.audioBase64;
-          ttsDataUrlCache[cacheKey] = dataUrl;
-        } else {
-          if (i === 0 && onFailCb) { onFailCb(); return; }
-          continue;
-        }
-      }
-
-      await new Promise(resolve => {
-        if (mySeq !== cloudPlaybackSeq) { resolve(); return; }
-        const audio = new Audio(dataUrl);
-        audio.playbackRate = effRate;
-        activeAudio = audio;
-        audio.ontimeupdate = () => {
-          if (mySeq !== cloudPlaybackSeq || !speaking || paused) return;
-          if (audio.duration && isFinite(audio.duration) && audio.duration > 0) {
-            const frac = Math.min(0.99, audio.currentTime / audio.duration);
-            highlightAtChar(baseOffset + ch.offset + Math.floor(frac * ch.len));
-          }
-        };
-        audio.onended = () => resolve();
-        audio.onerror = () => resolve();
-        if (speaking && !paused) highlightAtChar(baseOffset + ch.offset);
-        const p = audio.play();
-        if (p && typeof p.catch === 'function') p.catch(() => resolve());
-      });
-    }
-    activeAudio = null;
-    if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
-  }
-
-  function speakTextBrowser(text, langCode, baseOffset, onDoneCb) {
-    cloudPlaybackSeq++;
+  async function speakTextBrowser(text, langCode, baseOffset, onDoneCb) {
+    unlockSharedAudio();
+    const mySeq = ++cloudPlaybackSeq;
     clearInterval(speakTicker);
     speakTicker = null;
     if ('speechSynthesis' in window) {
       try { speechSynthesis.cancel(); } catch (e) {}
     }
-    if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {}
-      activeAudio = null;
-    }
+    try {
+      sharedAudioPlayer.pause();
+      sharedAudioPlayer.ontimeupdate = null;
+      sharedAudioPlayer.onended = null;
+      sharedAudioPlayer.onerror = null;
+    } catch (e) {}
 
     const entry = pickBestVoiceEntry(langCode);
-    const hasExactLocalVoice = !!(entry && entry.voice);
+    const gender = (entry && entry.gender) || 'female';
+    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
 
-    // 1) If device has a real voice for this language -> speak immediately via native engine with voice profile!
-    if (hasExactLocalVoice) {
-      speakViaNativeSpeech(text, langCode, baseOffset, entry, entry.voice, entry.voice.lang, onDoneCb, () => {
-        speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, onDoneCb);
-      });
-      return;
-    }
+    // Use generous 420-char chunks so most stories load in 1 single request and cache permanently!
+    const chunks = splitTtsChunks(text, 420);
+    if (!chunks.length) { if (onDoneCb) onDoneCb(); return; }
 
-    // 2) No local voice for this language (e.g. Persian fa on phones) ->
-    //    First try server-proxied online MP3 (CORS/ORB-free via Apps Script),
-    //    then fallback to native speechSynthesis (fa-IR -> ur/ar -> default) so it NEVER stays silent!
-    const fallbackNativeAny = () => {
-      const arFallback = (langCode === 'fa' || langCode === 'ur')
-        ? (getLocalVoicesForLang('ur')[0] || getLocalVoicesForLang('ar')[0] || null)
-        : null;
-      speakViaNativeSpeech(text, langCode, baseOffset, entry, null, langRow(langCode)[4], onDoneCb, () => {
-        if (arFallback) {
-          speakViaNativeSpeech(text, langCode, baseOffset, entry, arFallback, arFallback.lang, onDoneCb, onDoneCb);
-        } else {
-          speakViaNativeSpeech(text, langCode, baseOffset, entry, null, '', onDoneCb, onDoneCb);
+    for (let i = 0; i < chunks.length; i++) {
+      if (mySeq !== cloudPlaybackSeq) return;
+      const ch = chunks[i];
+
+      // Fetch (or hit instant RAM/IndexedDB cache!)
+      const audioUrl = await fetchNeuralAudioUrl(ch.text, langCode, gender, true);
+      if (mySeq !== cloudPlaybackSeq) return;
+
+      if (!audioUrl) {
+        // Offline fallback to device speechSynthesis
+        if (i === 0) {
+          speakViaNativeFallback(text, langCode, baseOffset, entry, onDoneCb);
+          return;
+        }
+        continue;
+      }
+
+      // Silently prefetch next chunk in background while current chunk plays (zero spinner, zero gap!)
+      if (i + 1 < chunks.length) {
+        fetchNeuralAudioUrl(chunks[i + 1].text, langCode, gender, false);
+      }
+
+      const playedOk = await new Promise(resolve => {
+        if (mySeq !== cloudPlaybackSeq) { resolve(true); return; }
+        activeAudio = sharedAudioPlayer;
+        sharedAudioPlayer.src = audioUrl;
+        sharedAudioPlayer.playbackRate = effRate;
+        sharedAudioPlayer.ontimeupdate = () => {
+          if (mySeq !== cloudPlaybackSeq || !speaking || paused) return;
+          if (sharedAudioPlayer.duration && isFinite(sharedAudioPlayer.duration) && sharedAudioPlayer.duration > 0) {
+            const frac = Math.min(0.99, sharedAudioPlayer.currentTime / sharedAudioPlayer.duration);
+            highlightAtChar(baseOffset + ch.offset + Math.floor(frac * ch.len));
+          }
+        };
+        sharedAudioPlayer.onended = () => resolve(true);
+        sharedAudioPlayer.onerror = () => resolve(false);
+        if (speaking && !paused) highlightAtChar(baseOffset + ch.offset);
+        const p = sharedAudioPlayer.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => resolve(false));
         }
       });
-    };
 
-    speakViaServerProxy(text, langCode, baseOffset, entry, onDoneCb, fallbackNativeAny);
+      if (mySeq !== cloudPlaybackSeq) return;
+      if (!playedOk && i === 0) {
+        speakViaNativeFallback(text, langCode, baseOffset, entry, onDoneCb);
+        return;
+      }
+    }
+
+    activeAudio = null;
+    if (mySeq === cloudPlaybackSeq && onDoneCb) onDoneCb();
   }
 
   async function onPlayClicked() {
@@ -2614,7 +2657,7 @@ function handle_(p, cb) {
       cloudPlaybackSeq++;
       clearInterval(speakTicker);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
-      if (activeAudio) { try { activeAudio.pause(); activeAudio.src = ''; } catch (e) {} activeAudio = null; }
+      try { sharedAudioPlayer.pause(); sharedAudioPlayer.ontimeupdate = null; sharedAudioPlayer.onended = null; } catch (e) {} activeAudio = null;
       $('playBtnText').textContent = t('play');
       return;
     }
