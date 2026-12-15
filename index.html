@@ -455,6 +455,8 @@ body.dark .night-thumb { transform: translateX(-18px); }
   font-weight: 800;
 }
 body.dark .category-badge { color: var(--accent); }
+.story-cat-add-row { display: contents; }
+#readerMobileAddStoryBtn { display: none; }
 
 .inline-lang-controls {
   display: flex;
@@ -1605,48 +1607,166 @@ body.dark .footer-strip {
   .brand-title { font-size: 21px; }
   .brand-sub { display: none; }
   .header-nav-pills { display: none; }
-  #mobileAddStoryBtn { display: inline-flex !important; }
+  #mobileAddStoryBtn { display: none !important; }
   .night-switch-label { display: none; }
   .profile-pill-btn .topbar-username { display: none; }
   .profile-pill-btn { padding: 3px; width: 36px; height: 36px; justify-content: center; }
 
   .reader-grid {
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: 10px;
   }
-  .reader-main-col { grid-column: 1; grid-row: 1; }
+  .reader-main-col {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 10px;
+  }
   .vocab-sidebar-card { grid-column: 1; grid-row: 2; }
+
+  /* Mobile Reader Vertical Order: 1. Cover Image -> 2. Compact Audio Bar -> 3. Story Card */
   .story-card {
-    grid-template-columns: 1fr;
-    gap: 14px;
-    padding: 15px;
-    border-radius: 18px;
+    display: contents;
   }
-  /* Put Story Image nicely at top on Mobile */
   .story-image-col {
-    order: -1;
+    order: 1;
     width: 100%;
     aspect-ratio: 16 / 10;
-    max-height: 230px;
+    max-height: 215px;
+    border-radius: 18px;
   }
-  .story-main-title { font-size: 24px; }
-  .words-card { max-height: none; }
-  .inline-trans-box { font-size: 15.5px; max-height: none; }
+  .audio-bar-card {
+    order: 2;
+    padding: 8px 10px;
+    border-radius: 16px;
+  }
+  .story-text-col {
+    order: 3;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    padding: 13px 13px 15px;
+  }
 
-  .audio-bar-card, .audio-bar-main-row {
+  /* Compact, balanced Mobile Audio Bar */
+  .audio-bar-main-row {
     flex-wrap: wrap;
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 0;
+    gap: 7px 5px;
     justify-content: space-between;
+    align-items: center;
   }
   .audio-progress-wrap {
     order: -1;
     width: 100%;
-    flex-basis: 100%;
+    flex: 0 0 100%;
+    gap: 6px;
+  }
+  .audio-time-pill {
+    font-size: 10.5px;
+    padding: 2px 7px;
   }
   .audio-vol-wrap { display: none; }
-  .nav-story-btn { height: 36px; padding: 0 12px; font-size: 12.5px; }
-  .play-circle-btn { width: 44px; height: 44px; }
+  .audio-bar-controls-cluster {
+    display: contents;
+  }
+  .play-circle-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .restart-btn {
+    width: 30px;
+    height: 30px;
+  }
+  .speed-btn {
+    height: 30px;
+    min-width: 38px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .voice-quick-btn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 120px;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .voice-quick-btn #voiceQuickLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-story-btn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+    gap: 2px;
+  }
+
+  /* Story Meta Top on Mobile: Row 1 = Category + Add Story, Row 2 = Listen Lang + Edit + Translate */
+  .story-meta-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .story-cat-add-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+  #readerMobileAddStoryBtn {
+    display: inline-flex;
+    height: 32px;
+    padding: 0 11px;
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+  .inline-lang-controls {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .compact-lang-chip {
+    flex: 1;
+    min-width: 0;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+  .compact-lang-chip > span {
+    flex-shrink: 0;
+  }
+  .lang-picker-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+  .story-quick-actions {
+    flex-shrink: 0;
+    gap: 5px;
+  }
+  .icon-pill-sm {
+    width: 32px;
+    height: 32px;
+  }
+  .meaning-row {
+    margin: 0 0 10px;
+    padding: 6px 10px;
+  }
+  .meaning-text {
+    white-space: normal;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  .story-main-title { font-size: 22px; }
+  .words-card { max-height: none; }
+  .inline-trans-box { font-size: 15.5px; max-height: none; }
 
   .vocab-list { max-height: 320px; }
   .footer-strip { display: none; }
@@ -1687,6 +1807,14 @@ body.dark .footer-strip {
     background: var(--accent-bg);
   }
   body.dark .m-nav-btn.active { color: var(--accent); }
+}
+@media (max-width: 375px) {
+  .audio-bar-main-row { gap: 6px 3px; }
+  .play-circle-btn { width: 34px; height: 34px; }
+  .restart-btn { width: 28px; height: 28px; }
+  .speed-btn { height: 28px; min-width: 34px; padding: 0 5px; font-size: 10.5px; }
+  .voice-quick-btn { height: 28px; padding: 0 6px; font-size: 10.5px; gap: 3px; }
+  .nav-story-btn { height: 28px; padding: 0 6px; font-size: 10.5px; }
 }
 
 .icon-only-nav-btn {
@@ -1872,10 +2000,16 @@ body.dark .footer-strip {
             <!-- Story Text, Title & Live Translation -->
             <div class="story-text-col">
               <div class="story-meta-top">
-                <span id="activeCategoryBadge" class="category-badge">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                  <span id="activeCategoryText">قصة قصيرة</span>
-                </span>
+                <div class="story-cat-add-row">
+                  <span id="activeCategoryBadge" class="category-badge">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                    <span id="activeCategoryText">قصة قصيرة</span>
+                  </span>
+                  <button id="readerMobileAddStoryBtn" class="add-story-pill-btn" type="button" title="إضافة قصة جديدة">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    <span>إضافة قصة</span>
+                  </button>
+                </div>
 
                 <div class="inline-lang-controls">
                   <div class="compact-lang-chip">
@@ -4547,6 +4681,7 @@ function handle_(p, cb) {
     // Add Story Modal Triggers
     $('openAddStoryBtn').addEventListener('click', () => openAddStoryModal(null));
     if ($('mobileAddStoryBtn')) $('mobileAddStoryBtn').addEventListener('click', () => openAddStoryModal(null));
+    if ($('readerMobileAddStoryBtn')) $('readerMobileAddStoryBtn').addEventListener('click', () => openAddStoryModal(null));
     $('libAddStoryBtn').addEventListener('click', () => openAddStoryModal(null));
     $('editCurrentStoryBtn').addEventListener('click', () => openAddStoryModal(getActiveStoryObj()));
     $('closeAddStoryBtn').addEventListener('click', closeAddStoryModal);
