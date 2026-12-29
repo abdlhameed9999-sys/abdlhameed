@@ -14,6 +14,7 @@
 -->
 <html lang="ar" dir="rtl">
 <head>
+<meta name="referrer" content="no-referrer">
 <script id="stories-early-pwa-guard">
 (function(){
   window.__storiesDeferredPrompt = null;
@@ -2585,8 +2586,8 @@ body.dark .footer-strip {
   'use strict';
 
   // ==================== CONFIG & CONSTANTS ====================
-  const STORE_KEY = 'stories_web_v34';
-  const LEGACY_STORE_KEY = 'stories_web_v33';
+  const STORE_KEY = 'stories_web_v35';
+  const LEGACY_STORE_KEY = 'stories_web_v34';
   const CEFR_LEVELS = [
     { code: 'A1', ar: 'مبتدئ', desc: 'كلمات وجمل بسيطة جداً' },
     { code: 'A2', ar: 'ابتدائي', desc: 'قصص يومية سهلة وواضحة' },
@@ -5037,20 +5038,32 @@ function handle_(p, cb) {
     updateStatsCounters();
   }
 
-  // ==================== SMART TTS ENGINE (Neural + Native Fallback + Caching) ====================
-  const NEURAL_TTS_URL = 'https://zyraxonai.lovable.app/api/public/tts';
+  // ==================== SMART 3-TIER NATURAL ACCENT VOICE ENGINE ====================
   const VOICE_STYLE_SLOTS = [
-    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت بشري طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 1.00, rateMul: 1.00 },
-    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت بشري طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.00, rateMul: 1.00 }
+    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 0.90, rateMul: 1.00 },
+    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.08, rateMul: 1.00 }
   ];
 
-  const ttsBlobUrlCache = {};
-  const ttsInFlight = {};
   let cloudPlaybackSeq = 0;
   const sharedAudioPlayer = new Audio();
   sharedAudioPlayer.preload = 'auto';
   const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
   let audioUnlocked = false;
+  let cachedBrowserVoices = [];
+
+  function refreshBrowserVoices() {
+    try {
+      const v = (window.speechSynthesis && window.speechSynthesis.getVoices) ? window.speechSynthesis.getVoices() : [];
+      if (v && v.length) cachedBrowserVoices = v;
+    } catch (_) {}
+    return cachedBrowserVoices;
+  }
+  refreshBrowserVoices();
+  try {
+    if (window.speechSynthesis && 'onvoiceschanged' in window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = refreshBrowserVoices;
+    }
+  } catch (_) {}
 
   function unlockSharedAudio() {
     if (audioUnlocked) return;
@@ -5062,22 +5075,6 @@ function handle_(p, cb) {
     } catch (_) {}
   }
 
-  function idbGetTtsBlob(key) {
-    return new Promise(resolve => idbGet('tts:' + key, v => resolve(v instanceof Blob ? v : null)));
-  }
-  function idbSaveTtsBlob(key, blob) { idbPut('tts:' + key, blob); }
-
-  function getLocalVoicesForLang(langCode) {
-    try {
-      const all = speechSynthesis.getVoices() || [];
-      const targetTag = langRow(langCode)[4].toLowerCase();
-      const lc = (langCode || 'en').toLowerCase();
-      return all.filter(v => {
-        const vl = (v.lang || '').toLowerCase();
-        return vl === targetTag || vl.startsWith(lc + '-') || vl === lc;
-      });
-    } catch (_) { return []; }
-  }
   function getVoicesForLang(langCode) { return VOICE_STYLE_SLOTS; }
   function pickBestVoiceEntry(langCode) {
     const list = getVoicesForLang(langCode);
@@ -5089,6 +5086,50 @@ function handle_(p, cb) {
       if (saved === 'slot:slow') return list[0];
     }
     return list[0];
+  }
+
+  const MALE_HINTS = /\b(male|guy|ryan|christopher|eric|davis|tony|steffan|andrew|brian|daniel|alex|aaron|fred|david|mark|george|james|thomas|arthur|oliver|william|conrad|killian|florian|henri|remy|alvaro|diego|jorge|hamed|shakir|naayf|taric|maged|ahmet|mehmet|diego|luca|paolo|matteo|antonio|dmitry|yunxi|keita|injoon)\b/i;
+  const FEMALE_HINTS = /\b(female|aria|jenny|ana|michelle|ava|emma|sonia|libby|maisie|samantha|victoria|karen|moira|zira|hazel|susan|kate|catherine|serena|katja|amala|denise|eloise|elvira|elena|salma|zariyah|laila|hoda|emel|elsa|isabella|francisca|svetlana|xiaoxiao|nanami|sunhi)\b/i;
+  const NATURAL_HINTS = /(natural|neural|online|wavenet|enhanced|premium|siri|google)/i;
+
+  function pickBestSpeechVoice(langCode, gender) {
+    const all = refreshBrowserVoices();
+    if (!all.length) return { voice: null, score: 0 };
+    const targetLocale = (langRow(langCode)[4] || 'en-US').toLowerCase();
+    const base = baseLangCode(langCode);
+    const wantMale = gender === 'male';
+
+    let best = null;
+    let bestScore = -999;
+
+    for (const v of all) {
+      const vl = String(v.lang || '').toLowerCase().replace('_', '-');
+      const exactLocale = vl === targetLocale;
+      const sameBase = vl === base || vl.startsWith(base + '-');
+      if (!exactLocale && !sameBase) continue;
+
+      let score = exactLocale ? 50 : 20;
+      const name = String(v.name || '');
+      if (NATURAL_HINTS.test(name)) score += 100;
+      if (/natural|neural/i.test(name)) score += 35;
+      if (v.localService === false) score += 20;
+
+      const isMale = MALE_HINTS.test(name);
+      const isFemale = FEMALE_HINTS.test(name);
+      if (wantMale) {
+        if (isMale) score += 60;
+        else if (isFemale) score -= 45;
+      } else {
+        if (isFemale) score += 60;
+        else if (isMale) score -= 45;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+    return { voice: best, score: bestScore };
   }
 
   function formatSec(sec) {
@@ -5109,100 +5150,117 @@ function handle_(p, cb) {
   function resetAudioProgressUi() {
     if ($('audioSeekBar')) $('audioSeekBar').value = 0;
     if ($('audioTimeReadout')) $('audioTimeReadout').textContent = '00:00 / 00:00';
-    setPlayButtonVisual(false);
   }
 
   function stopAllPlayback() {
     cloudPlaybackSeq++;
+    if (speakTicker) { clearInterval(speakTicker); speakTicker = null; }
+    try {
+      sharedAudioPlayer.onended = null;
+      sharedAudioPlayer.onerror = null;
+      sharedAudioPlayer.onloadedmetadata = null;
+      sharedAudioPlayer.pause();
+    } catch (_) {}
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
     speaking = false;
     paused = false;
-    if (speakTicker) { clearInterval(speakTicker); speakTicker = null; }
-    try { sharedAudioPlayer.pause(); sharedAudioPlayer.onended = null; sharedAudioPlayer.onerror = null; } catch (_) {}
-    try { speechSynthesis.cancel(); } catch (_) {}
     setPlayButtonVisual(false);
+    highlightIdx = -1;
+    document.querySelectorAll('.word.active').forEach(el => el.classList.remove('active'));
   }
 
   function splitTtsChunks(text, maxLen) {
     const chunks = [];
+    const len = text.length;
     let pos = 0;
-    const n = text.length;
-    while (pos < n) {
-      let end = Math.min(n, pos + maxLen);
-      if (end < n) {
+    while (pos < len) {
+      let end = Math.min(len, pos + maxLen);
+      if (end < len) {
         const sub = text.slice(pos, end);
-        const m = Math.max(sub.lastIndexOf('. '), sub.lastIndexOf('! '), sub.lastIndexOf('? '), sub.lastIndexOf('؟ '));
-        if (m > maxLen * 0.4) end = pos + m + 2;
+        const punct = Math.max(sub.lastIndexOf('. '), sub.lastIndexOf('! '), sub.lastIndexOf('? '), sub.lastIndexOf('؟ '), sub.lastIndexOf('، '), sub.lastIndexOf('\n'));
+        if (punct > maxLen * 0.35) end = pos + punct + 1;
         else {
           const sp = sub.lastIndexOf(' ');
-          if (sp > maxLen * 0.4) end = pos + sp + 1;
+          if (sp > maxLen * 0.45) end = pos + sp;
         }
       }
-      const piece = text.slice(pos, end).trim();
-      if (piece) chunks.push({ text: piece, offset: pos });
+      const piece = text.slice(pos, end);
+      if (piece.trim()) chunks.push({ text: piece, offset: pos });
       pos = end;
+      while (pos < len && text[pos] === ' ') pos++;
     }
     return chunks;
   }
 
-  async function fetchNeuralAudioUrl(text, langCode, gender, showSpinner) {
-    const clean = (text || '').trim();
-    if (!clean) return null;
+  function buildOnlineTtsUrl(text, langCode) {
     const locale = langRow(langCode)[4] || 'en-US';
-    const g = gender === 'male' ? 'male' : 'female';
-    const cacheKey = `${locale}|${g}|${clean}`;
-    if (ttsBlobUrlCache[cacheKey]) return ttsBlobUrlCache[cacheKey];
-    const storedBlob = await idbGetTtsBlob(cacheKey);
-    if (storedBlob) {
-      const url = URL.createObjectURL(storedBlob);
-      ttsBlobUrlCache[cacheKey] = url;
-      return url;
-    }
-    if (ttsInFlight[cacheKey]) return ttsInFlight[cacheKey];
-    const promise = (async () => {
-      if (showSpinner) beginLoad();
-      try {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const res = await fetch(NEURAL_TTS_URL, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text: clean, locale, gender: g })
-            });
-            if (!res.ok) continue;
-            const blob = await res.blob();
-            if (!blob || blob.size < 200) continue;
-            const url = URL.createObjectURL(blob);
-            ttsBlobUrlCache[cacheKey] = url;
-            idbSaveTtsBlob(cacheKey, blob);
-            return url;
-          } catch (_) {
-            if (attempt === 0) await new Promise(r => setTimeout(r, 450));
-          }
-        }
-        return null;
-      } catch (_) { return null; }
-      finally {
-        delete ttsInFlight[cacheKey];
-        if (showSpinner) endLoad();
-      }
-    })();
-    ttsInFlight[cacheKey] = promise;
-    return promise;
+    const tl = (locale.toLowerCase() === 'en-gb') ? 'en-GB'
+      : (locale.toLowerCase() === 'en-us') ? 'en-US'
+      : baseLangCode(langCode);
+    return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(text.trim())}`;
   }
 
-  function speakViaNativeFallback(text, langCode, baseOffset, entry, onDoneCb) {
-    try { speechSynthesis.cancel(); } catch (_) {}
+  function playStreamChunk(url, effRate, mySeq, chunkIdx, totalChunks, baseOffset, chOffset, chLen) {
+    return new Promise(resolve => {
+      if (mySeq !== cloudPlaybackSeq) return resolve(false);
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guardTimer);
+        if (speakTicker) { clearInterval(speakTicker); speakTicker = null; }
+        sharedAudioPlayer.onended = null;
+        sharedAudioPlayer.onerror = null;
+        resolve(ok);
+      };
+      const guardTimer = setTimeout(() => {
+        if (sharedAudioPlayer.readyState < 2 && sharedAudioPlayer.currentTime === 0) {
+          try { sharedAudioPlayer.pause(); } catch (_) {}
+          done(false);
+        }
+      }, 5500);
+
+      sharedAudioPlayer.onended = () => done(true);
+      sharedAudioPlayer.onerror = () => done(false);
+      sharedAudioPlayer.src = url;
+      sharedAudioPlayer.playbackRate = effRate;
+      sharedAudioPlayer.volume = state.volume ?? 1.0;
+
+      if (speakTicker) clearInterval(speakTicker);
+      speakTicker = setInterval(() => {
+        if (mySeq !== cloudPlaybackSeq || sharedAudioPlayer.paused) return;
+        if (sharedAudioPlayer.duration > 0) {
+          const frac = Math.min(0.99, sharedAudioPlayer.currentTime / sharedAudioPlayer.duration);
+          highlightAtChar(baseOffset + chOffset + Math.floor(frac * chLen));
+          const totalFrac = (chunkIdx + frac) / Math.max(1, totalChunks);
+          if ($('audioSeekBar')) $('audioSeekBar').value = Math.round(totalFrac * 100);
+          if ($('audioTimeReadout')) $('audioTimeReadout').textContent = `${formatSec(sharedAudioPlayer.currentTime)} / ${formatSec(sharedAudioPlayer.duration)}`;
+        }
+      }, 100);
+
+      const p = sharedAudioPlayer.play();
+      if (p && p.catch) p.catch(() => done(false));
+    });
+  }
+
+  function speakViaSpeechApi(text, langCode, baseOffset, entry, preferredVoice, chunkIdx, totalChunks, onDoneCb) {
+    if (!window.speechSynthesis) { if (onDoneCb) onDoneCb(); return; }
+    try { window.speechSynthesis.cancel(); } catch (_) {}
     const u = new SpeechSynthesisUtterance(text);
-    const localV = getLocalVoicesForLang(langCode)[0] || null;
-    if (localV) u.voice = localV;
+    const chosen = preferredVoice || pickBestSpeechVoice(langCode, entry && entry.gender).voice;
+    if (chosen) u.voice = chosen;
     u.lang = langRow(langCode)[4] || langCode;
-    u.rate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
-    u.pitch = (entry && entry.pitch) || 1.0;
+    u.rate = Math.min(1.8, Math.max(0.55, (state.rate || 0.85) * ((entry && entry.rateMul) || 1.0)));
+    // Use pure 1.0 pitch when a genuine Natural/Neural voice already matches the gender; apply gentle pitch nuance otherwise
+    const hasNaturalGenderVoice = chosen && NATURAL_HINTS.test(chosen.name || '') &&
+      ((entry && entry.gender === 'male' && MALE_HINTS.test(chosen.name || '')) ||
+       (entry && entry.gender === 'female' && FEMALE_HINTS.test(chosen.name || '')));
+    u.pitch = hasNaturalGenderVoice ? 1.0 : ((entry && entry.pitch) || 1.0);
     u.volume = state.volume ?? 1.0;
 
     const mySeq = cloudPlaybackSeq;
     let gotBoundary = false;
-    const estSec = Math.max(1.5, text.length / (13 * u.rate));
+    const estSec = Math.max(1.2, text.length / (13.5 * u.rate));
     const startedAt = Date.now();
 
     u.onboundary = e => {
@@ -5223,70 +5281,49 @@ function handle_(p, cb) {
 
     if (speakTicker) clearInterval(speakTicker);
     speakTicker = setInterval(() => {
-      if (mySeq !== cloudPlaybackSeq || !speaking) { clearInterval(speakTicker); return; }
+      if (mySeq !== cloudPlaybackSeq || !speaking) { clearInterval(speakTicker); speakTicker = null; return; }
       const elapsed = (Date.now() - startedAt) / 1000;
       const frac = Math.min(0.99, elapsed / estSec);
       if (!gotBoundary) highlightAtChar(baseOffset + Math.floor(frac * text.length));
-      if ($('audioSeekBar')) $('audioSeekBar').value = Math.round(frac * 100);
+      const totalFrac = (chunkIdx + frac) / Math.max(1, totalChunks);
+      if ($('audioSeekBar')) $('audioSeekBar').value = Math.round(totalFrac * 100);
       if ($('audioTimeReadout')) $('audioTimeReadout').textContent = `${formatSec(elapsed)} / ${formatSec(estSec)}`;
-    }, 120);
+    }, 110);
 
-    speechSynthesis.speak(u);
+    window.speechSynthesis.speak(u);
   }
 
   async function speakTextBrowser(text, langCode, baseOffset, onDoneCb) {
     const mySeq = ++cloudPlaybackSeq;
     const entry = pickBestVoiceEntry(langCode);
-    const gender = (entry && entry.gender) || 'female';
-    const effRate = Math.min(2.0, Math.max(0.5, (state.rate || 0.7) * ((entry && entry.rateMul) || 1.0)));
-    const chunks = splitTtsChunks(text, 420);
-    const locale = langRow(langCode)[4] || 'en-US';
-    const g = gender === 'male' ? 'male' : 'female';
+    const gender = (entry && entry.gender) || 'male';
+    const effRate = Math.min(1.8, Math.max(0.6, (state.rate || 0.85) * ((entry && entry.rateMul) || 1.0)));
+
+    // Tier 1: Check if browser exposes a genuine Natural/Neural/Online voice matching this accent & gender
+    const picked = pickBestSpeechVoice(langCode, gender);
+    const useTier1Natural = !!(picked.voice && picked.score >= 150);
+
+    const chunks = splitTtsChunks(text, useTier1Natural ? 260 : 165);
 
     for (let i = 0; i < chunks.length; i++) {
       if (mySeq !== cloudPlaybackSeq) return;
       const ch = chunks[i];
-      const cacheKey = `${locale}|${g}|${ch.text.trim()}`;
 
-      // Hit RAM/IndexedDB cache (0ms) or fetch Neural HD MP3 once & cache permanently (works for Persian fa-IR & all 33 languages!)
-      let audioUrl = await fetchNeuralAudioUrl(ch.text, langCode, gender, true);
-      if (mySeq !== cloudPlaybackSeq) return;
-
-      // Strict Natural Voice Policy: never fall back to robotic browser speechSynthesis
-      if (!audioUrl) {
-        showToast('تعذر تشغيل الصوت الطبيعي — تأكد من الاتصال بالإنترنت ثم أعد المحاولة');
-        stopAllPlayback();
-        return;
+      if (useTier1Natural) {
+        await new Promise(res => speakViaSpeechApi(ch.text, langCode, baseOffset + ch.offset, entry, picked.voice, i, chunks.length, res));
+        continue;
       }
 
-      if (i + 1 < chunks.length && navigator.onLine) {
-        fetchNeuralAudioUrl(chunks[i + 1].text, langCode, gender, false);
+      // Tier 2: Online Natural Accent MP3 stream (for female or when no local Natural voice exists)
+      let streamedOk = false;
+      if (navigator.onLine && gender === 'female') {
+        const streamUrl = buildOnlineTtsUrl(ch.text, langCode);
+        streamedOk = await playStreamChunk(streamUrl, effRate, mySeq, i, chunks.length, baseOffset, ch.offset, ch.text.length);
       }
 
-      const playedOk = await new Promise(resolve => {
-        sharedAudioPlayer.src = audioUrl;
-        sharedAudioPlayer.playbackRate = effRate;
-        sharedAudioPlayer.volume = state.volume ?? 1.0;
-        if (speakTicker) clearInterval(speakTicker);
-        speakTicker = setInterval(() => {
-          if (mySeq !== cloudPlaybackSeq || sharedAudioPlayer.paused) return;
-          if (sharedAudioPlayer.duration > 0) {
-            const frac = Math.min(0.99, sharedAudioPlayer.currentTime / sharedAudioPlayer.duration);
-            highlightAtChar(baseOffset + ch.offset + Math.floor(frac * ch.text.length));
-            const totalFrac = (i + frac) / chunks.length;
-            if ($('audioSeekBar')) $('audioSeekBar').value = Math.round(totalFrac * 100);
-            if ($('audioTimeReadout')) $('audioTimeReadout').textContent = `${formatSec(sharedAudioPlayer.currentTime)} / ${formatSec(sharedAudioPlayer.duration)}`;
-          }
-        }, 100);
-        sharedAudioPlayer.onended = () => { if (speakTicker) clearInterval(speakTicker); resolve(true); };
-        sharedAudioPlayer.onerror = () => { if (speakTicker) clearInterval(speakTicker); resolve(false); };
-        const p = sharedAudioPlayer.play();
-        if (p && p.catch) p.catch(() => resolve(false));
-      });
-      if (!playedOk && mySeq === cloudPlaybackSeq) {
-        showToast('تعذر تشغيل الصوت الطبيعي — حاول الضغط على تشغيل مرة أخرى');
-        stopAllPlayback();
-        return;
+      // Tier 3: Local accent voice with calibrated male/female tuning (instant & always works offline too)
+      if (!streamedOk && mySeq === cloudPlaybackSeq) {
+        await new Promise(res => speakViaSpeechApi(ch.text, langCode, baseOffset + ch.offset, entry, picked.voice, i, chunks.length, res));
       }
     }
 
@@ -5298,16 +5335,21 @@ function handle_(p, cb) {
     const clean = (word || '').trim();
     if (!clean) return;
     stopAllPlayback();
-    const entry = pickBestVoiceEntry(state.listenLang);
-    const url = await fetchNeuralAudioUrl(clean, state.listenLang, (entry && entry.gender) || 'female', false);
-    if (url) {
-      sharedAudioPlayer.src = url;
-      sharedAudioPlayer.playbackRate = Math.min(1.5, Math.max(0.65, state.rate || 0.85));
-      sharedAudioPlayer.volume = state.volume ?? 1.0;
-      sharedAudioPlayer.play().catch(() => showToast('تعذر تشغيل الصوت الطبيعي'));
-    } else {
-      showToast('تعذر تشغيل الصوت الطبيعي — تأكد من الاتصال بالإنترنت');
+    const langCode = state.listenLang || 'en';
+    const entry = pickBestVoiceEntry(langCode);
+    const gender = (entry && entry.gender) || 'male';
+    const picked = pickBestSpeechVoice(langCode, gender);
+    const mySeq = ++cloudPlaybackSeq;
+
+    if (picked.voice && picked.score >= 150) {
+      speakViaSpeechApi(clean, langCode, 0, entry, picked.voice, 0, 1, null);
+      return;
     }
+    if (navigator.onLine && gender === 'female' && clean.length <= 165) {
+      const ok = await playStreamChunk(buildOnlineTtsUrl(clean, langCode), Math.min(1.4, Math.max(0.7, state.rate || 0.9)), mySeq, 0, 1, 0, 0, clean.length);
+      if (ok || mySeq !== cloudPlaybackSeq) return;
+    }
+    speakViaSpeechApi(clean, langCode, 0, entry, picked.voice, 0, 1, null);
   }
 
   async function onPlayClicked() {
