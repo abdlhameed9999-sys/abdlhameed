@@ -1095,49 +1095,66 @@ body.dark .vocab-sidebar-hdr svg { color: var(--accent); }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
-  border-radius: 13px;
-  border: 1px solid transparent;
-  background: transparent;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
   cursor: pointer;
   transition: background .15s, border-color .15s;
 }
 .vocab-item:hover {
-  background: var(--card-soft);
-  border-color: var(--border);
+  background: var(--accent-bg);
+  border-color: var(--border-strong);
 }
 .vocab-item.active {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
 .vocab-texts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
   min-width: 0;
   flex: 1;
 }
 .vocab-word {
   font-family: var(--font-story-lat);
-  font-size: 15.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-strong);
   line-height: 1.25;
   direction: ltr;
-  text-align: end;
+  text-align: right;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .vocab-meaning {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
-  margin-top: 2px;
-  line-height: 1.3;
+  margin-top: 0;
+  line-height: 1.25;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vocab-meaning::before {
+  content: '— ';
+  color: var(--border-strong);
+  font-weight: 400;
 }
 .vocab-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .vocab-ico-btn {
-  width: 31px; height: 31px;
+  width: 28px; height: 28px;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--card-soft);
@@ -6538,7 +6555,11 @@ function handle_(p, cb) {
       }
     } catch (_) {}
     try {
-      const pair = `${srcBase !== 'auto' ? srcBase : 'en'}|${tgtBase}`;
+      const guessSrc = srcBase !== 'auto' ? srcBase : detectLanguageLocal(clean);
+      if (guessSrc === tgtBase) {
+        return { text: clean, detected: guessSrc };
+      }
+      const pair = `${guessSrc}|${tgtBase}`;
       const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(pair)}`);
       if (res.ok) {
         const data = await res.json();
@@ -6546,7 +6567,7 @@ function handle_(p, cb) {
         if (out) {
           state.transCache[cacheKey] = out;
           saveState();
-          return { text: out, detected: src || 'en' };
+          return { text: out, detected: guessSrc };
         }
       }
     } catch (_) {}
@@ -6961,8 +6982,8 @@ function handle_(p, cb) {
 
   // ==================== SMART 3-TIER NATURAL ACCENT VOICE ENGINE ====================
   const VOICE_STYLE_SLOTS = [
-    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 0.58, rateMul: 0.98 },
-    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.12, rateMul: 1.00 }
+    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 0.88, rateMul: 1.00 },
+    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.06, rateMul: 1.00 }
   ];
 
   let cloudPlaybackSeq = 0;
@@ -7216,13 +7237,11 @@ function handle_(p, cb) {
 
       sharedAudioPlayer.onended = () => done(true);
       sharedAudioPlayer.onerror = () => done(false);
-      const activeEntry = pickBestVoiceEntry(state.listenLang || 'en');
-      const wantDeepMaleStream = !!(activeEntry && activeEntry.gender === 'male');
       sharedAudioPlayer.src = url;
-      if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = !wantDeepMaleStream;
-      if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = !wantDeepMaleStream;
-      if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = !wantDeepMaleStream;
-      sharedAudioPlayer.playbackRate = wantDeepMaleStream ? Math.min(2.0, Math.max(0.4, effRate * 0.84)) : effRate;
+      if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = true;
+      if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = true;
+      if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = true;
+      sharedAudioPlayer.playbackRate = effRate;
       sharedAudioPlayer.volume = state.volume ?? 1.0;
 
       if (speakTicker) clearInterval(speakTicker);
@@ -7283,7 +7302,7 @@ function handle_(p, cb) {
       u.rate = Math.min(2.0, Math.max(0.4, (state.rate || 0.85) * ((entry && entry.rateMul) || 1.0)));
       const wantGender = (entry && entry.gender) || 'male';
       const isGenuineGenderMatch = isVoiceVerifiedGender(chosen, wantGender);
-      u.pitch = isGenuineGenderMatch ? 1.0 : ((entry && entry.pitch) || (wantGender === 'male' ? 0.58 : 1.12));
+      u.pitch = isGenuineGenderMatch ? 1.0 : ((entry && entry.pitch) || (wantGender === 'male' ? 0.88 : 1.06));
       u.volume = state.volume ?? 1.0;
 
       const mySeq = cloudPlaybackSeq;
@@ -8569,7 +8588,7 @@ function handle_(p, cb) {
           u.lang = (useVoice && useVoice.lang) || useBcp || bcp;
           if (useVoice) u.voice = useVoice;
           u.rate = effRate;
-          u.pitch = isVoiceVerifiedGender(useVoice, gender) ? 1.0 : ((entry && entry.pitch) || (gender === 'male' ? 0.58 : 1.12));
+          u.pitch = isVoiceVerifiedGender(useVoice, gender) ? 1.0 : ((entry && entry.pitch) || (gender === 'male' ? 0.88 : 1.06));
           u.onstart = () => { started = true; clearTimeout(guard); };
           u.onend = () => settle(true);
           u.onerror = () => settle(false);
@@ -8600,11 +8619,10 @@ function handle_(p, cb) {
           sharedAudioPlayer.onended = () => settle(true);
           sharedAudioPlayer.onerror = () => settle(false);
           sharedAudioPlayer.src = url;
-          const wantDeepMale = gender === 'male';
-          if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = !wantDeepMale;
-          if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = !wantDeepMale;
-          if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = !wantDeepMale;
-          sharedAudioPlayer.playbackRate = wantDeepMale ? Math.min(2.0, Math.max(0.4, effRate * 0.84)) : effRate;
+          if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = true;
+          if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = true;
+          if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = true;
+          sharedAudioPlayer.playbackRate = effRate;
           sharedAudioPlayer.volume = state.volume ?? 1.0;
           const p = sharedAudioPlayer.play();
           if (p && p.catch) p.catch(() => settle(false));
@@ -8684,9 +8702,18 @@ function handle_(p, cb) {
         startSmartDictation({
           targetEl: $('qtInput'),
           btnEl: $('qtMicBtn'),
-          onFinalText: () => {
+          onFinalText: spoken => {
             clearTimeout(qtTimer);
-            runQuickTranslate(true);
+            const det = detectLanguageLocal(spoken);
+            if (det && LANGS.some(r => r[0] === det)) {
+              qtSrcLang = det;
+              if (baseLangCode(qtSrcLang) === baseLangCode(qtTgtLang)) {
+                qtTgtLang = baseLangCode(qtSrcLang) === 'ar' ? 'en' : 'ar';
+              }
+              updateQtUiDirs();
+            }
+            // Translate immediately with explicit detected language (no extra click needed!)
+            runQuickTranslate(false);
           }
         });
       });
