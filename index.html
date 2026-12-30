@@ -1806,19 +1806,11 @@ body.dark .footer-strip {
     font-size: 11px;
   }
   .voice-quick-btn {
+    width: 30px;
     height: 30px;
-    padding: 0 8px;
-    font-size: 11px;
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 120px;
+    padding: 0;
+    flex: 0 0 auto;
     justify-content: center;
-    overflow: hidden;
-  }
-  .voice-quick-btn #voiceQuickLabel {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .nav-story-btn {
     height: 30px;
@@ -1934,7 +1926,7 @@ body.dark .footer-strip {
   .play-circle-btn { width: 34px; height: 34px; }
   .restart-btn { width: 28px; height: 28px; }
   .speed-btn { height: 28px; min-width: 34px; padding: 0 5px; font-size: 10.5px; }
-  .voice-quick-btn { height: 28px; padding: 0 6px; font-size: 10.5px; gap: 3px; }
+  .voice-quick-btn { width: 28px; height: 28px; padding: 0; }
   .nav-story-btn { height: 28px; padding: 0 6px; font-size: 10.5px; }
 }
 
@@ -1947,23 +1939,32 @@ body.dark .footer-strip {
 }
 .voice-quick-wrap { position: relative; flex-shrink: 0; }
 .voice-quick-btn {
+  width: 30px;
   height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
+  padding: 0;
+  border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--card2);
   color: var(--text);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   cursor: pointer;
-  transition: border-color .15s, background .15s;
+  flex-shrink: 0;
+  transition: border-color .15s, background .15s, color .15s;
 }
 .voice-quick-btn:hover { border-color: var(--accent); background: var(--accent-bg); }
 .voice-quick-btn svg { color: var(--accent); flex-shrink: 0; }
+.voice-quick-btn.is-muted {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(220, 38, 38, 0.1);
+}
+.voice-quick-btn.is-muted svg { color: #dc2626; }
+body.dark .voice-quick-btn.is-muted {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.14);
+}
+body.dark .voice-quick-btn.is-muted svg { color: #f87171; }
 .voice-quick-popup {
   min-width: 210px;
   max-height: 280px;
@@ -2234,9 +2235,8 @@ body.dark .qt-status { color: var(--accent); }
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
                 </button>
                 <button id="speedBtn" class="speed-btn" type="button" title="اضغط لتغيير سرعة النطق">0.7x</button>
-                <button id="voiceQuickBtn" class="voice-quick-btn" type="button" title="اضغط للتبديل بين الأصوات">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-                  <span id="voiceQuickLabel">صوت رجل</span>
+                <button id="voiceQuickBtn" class="voice-quick-btn" type="button" title="كتم الصوت" aria-label="كتم أو تشغيل الصوت" aria-pressed="false">
+                  <svg id="voiceQuickMicSvg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
                 </button>
                 <button id="prevStoryBtn" class="nav-story-btn" type="button" title="القصة السابقة">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
@@ -6741,13 +6741,15 @@ function handle_(p, cb) {
     }
   }
 
-  function paintWord(idx) {
+  function paintWord(idx, shouldScroll = true) {
     const chips = $('wordsFlow').querySelectorAll('.word-chip');
     if (highlightIdx >= 0 && chips[highlightIdx]) chips[highlightIdx].classList.remove('active');
     highlightIdx = idx;
     if (idx >= 0 && chips[idx]) {
       chips[idx].classList.add('active');
-      try { chips[idx].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      if (shouldScroll) {
+        try { chips[idx].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      }
     }
   }
 
@@ -6949,7 +6951,7 @@ function handle_(p, cb) {
         box.querySelectorAll('.vocab-item').forEach(el => el.classList.remove('active'));
         row.classList.add('active');
         const matchIdx = wordsArr.findIndex(w => w.toLowerCase() === item.word.toLowerCase());
-        if (matchIdx >= 0) paintWord(matchIdx);
+        if (matchIdx >= 0) paintWord(matchIdx, false);
         speakSingleWord(item.word);
       });
       row.querySelector('.speak-v').addEventListener('click', e => {
@@ -7253,12 +7255,14 @@ function handle_(p, cb) {
       if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = true;
       if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = true;
       sharedAudioPlayer.playbackRate = effRate;
-      sharedAudioPlayer.volume = state.volume ?? 1.0;
+      const curVol = state.volume ?? 1.0;
+      sharedAudioPlayer.volume = curVol;
+      sharedAudioPlayer.muted = curVol <= 0;
 
       if (speakTicker) clearInterval(speakTicker);
       speakTicker = setInterval(() => {
         if (mySeq !== cloudPlaybackSeq || sharedAudioPlayer.paused) return;
-        if (sharedAudioPlayer.duration > 0) {
+        if (speaking && sharedAudioPlayer.duration > 0) {
           const frac = Math.min(0.99, sharedAudioPlayer.currentTime / sharedAudioPlayer.duration);
           highlightAtChar(baseOffset + chOffset + Math.floor(frac * chLen));
           const totalFrac = (chunkIdx + frac) / Math.max(1, totalChunks);
@@ -7305,6 +7309,7 @@ function handle_(p, cb) {
         resolve(ok);
       };
       if (!window.speechSynthesis) { finish(false); return; }
+      if ((state.volume ?? 1.0) <= 0) { finish(true); return; }
       try { window.speechSynthesis.cancel(); } catch (_) {}
       const u = new SpeechSynthesisUtterance(text);
       const chosen = preferredVoice || pickBestSpeechVoice(langCode, entry && entry.gender).voice;
@@ -7339,7 +7344,7 @@ function handle_(p, cb) {
         clearTimeout(startGuard);
         if (mySeq !== cloudPlaybackSeq) return;
         gotBoundary = true;
-        if (typeof e.charIndex === 'number') highlightAtChar(baseOffset + e.charIndex);
+        if (speaking && typeof e.charIndex === 'number') highlightAtChar(baseOffset + e.charIndex);
       };
       u.onend = () => {
         if (mySeq !== cloudPlaybackSeq) { finish(false); return; }
@@ -7435,6 +7440,7 @@ function handle_(p, cb) {
     const clean = (word || '').trim();
     if (!clean) return;
     stopAllPlayback();
+    if ((state.volume ?? 1.0) <= 0) return;
     const langCode = state.listenLang || 'en';
     const base = baseLangCode(langCode);
     const mySeq = ++cloudPlaybackSeq;
@@ -8653,7 +8659,9 @@ function handle_(p, cb) {
           if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = true;
           if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = true;
           sharedAudioPlayer.playbackRate = effRate;
-          sharedAudioPlayer.volume = state.volume ?? 1.0;
+          const qtVol = state.volume ?? 1.0;
+          sharedAudioPlayer.volume = qtVol;
+          sharedAudioPlayer.muted = qtVol <= 0;
           const p = sharedAudioPlayer.play();
           if (p && p.catch) p.catch(() => settle(false));
         } catch (_) {
@@ -8987,17 +8995,55 @@ function handle_(p, cb) {
       }
     });
 
+    let lastNonZeroVolume = (state.volume && state.volume > 0) ? state.volume : 1;
+    const MIC_ON_SVG = '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>';
+    const MIC_OFF_SVG = '<line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/>';
+    const VOL_ON_SVG = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+    const VOL_OFF_SVG = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+
+    function syncAudioMuteUi() {
+      const vol = state.volume ?? 1;
+      const isMuted = vol <= 0;
+      sharedAudioPlayer.volume = vol;
+      sharedAudioPlayer.muted = isMuted;
+      if ($('audioVolSlider')) $('audioVolSlider').value = Math.round(vol * 100);
+      if ($('volIconSvg')) $('volIconSvg').innerHTML = isMuted ? VOL_OFF_SVG : VOL_ON_SVG;
+      if ($('muteBtn')) {
+        $('muteBtn').title = isMuted ? 'تشغيل الصوت' : 'كتم الصوت';
+        $('muteBtn').setAttribute('aria-pressed', String(isMuted));
+      }
+      if ($('voiceQuickBtn')) {
+        $('voiceQuickBtn').classList.toggle('is-muted', isMuted);
+        $('voiceQuickBtn').title = isMuted ? 'تشغيل الصوت' : 'كتم الصوت';
+        $('voiceQuickBtn').setAttribute('aria-pressed', String(isMuted));
+      }
+      if ($('voiceQuickMicSvg')) {
+        $('voiceQuickMicSvg').innerHTML = isMuted ? MIC_OFF_SVG : MIC_ON_SVG;
+      }
+    }
+
+    function toggleAudioMute() {
+      const isCurrentlyMuted = (state.volume ?? 1) <= 0;
+      if (isCurrentlyMuted) {
+        state.volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 1;
+      } else {
+        lastNonZeroVolume = (state.volume && state.volume > 0) ? state.volume : 1;
+        state.volume = 0;
+        try { if (window.speechSynthesis && window.speechSynthesis.speaking) window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      saveState();
+      syncAudioMuteUi();
+      showToast(state.volume <= 0 ? 'تم كتم الصوت' : 'تم تشغيل الصوت');
+    }
+
     $('audioVolSlider').addEventListener('input', e => {
       state.volume = Number(e.target.value) / 100;
-      sharedAudioPlayer.volume = state.volume;
+      if (state.volume > 0) lastNonZeroVolume = state.volume;
       saveState();
+      syncAudioMuteUi();
     });
-    $('muteBtn').addEventListener('click', () => {
-      state.volume = state.volume > 0 ? 0 : 1;
-      $('audioVolSlider').value = Math.round(state.volume * 100);
-      sharedAudioPlayer.volume = state.volume;
-      saveState();
-    });
+    $('muteBtn').addEventListener('click', toggleAudioMute);
+    syncAudioMuteUi();
 
     // Speed Cycle Button: Very Slow (0.4x) to Very Fast (2.0x)
     const SPEED_STEPS = [0.4, 0.55, 0.7, 0.85, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -9024,30 +9070,9 @@ function handle_(p, cb) {
       if (speaking && !paused) sharedAudioPlayer.playbackRate = Math.min(2.0, Math.max(0.4, next));
     });
 
-    // Professional Quick Voice Selector (next to Restart & Speed)
-    function syncQuickVoiceLabel() {
-      const lbl = $('voiceQuickLabel');
-      if (!lbl) return;
-      const lang = state.listenLang || 'en';
-      const entry = pickBestVoiceEntry(lang);
-      lbl.textContent = (entry && entry.name) ? entry.name : 'صوت رجل';
-    }
-    syncQuickVoiceLabel();
-
+    // Microphone Mute / Unmute Toggle Button (next to Restart & Speed)
     if ($('voiceQuickBtn')) {
-      $('voiceQuickBtn').addEventListener('click', () => {
-        const lang = state.listenLang || 'en';
-        const voices = getVoicesForLang(lang);
-        if (!voices.length) return;
-        const cur = pickBestVoiceEntry(lang);
-        const curIdx = voices.findIndex(v => cur && v.id === v.id && v.id === cur.id);
-        const next = voices[(curIdx + 1) % voices.length];
-        state.voiceNameByLang[lang] = next.id;
-        saveState();
-        syncQuickVoiceLabel();
-        updateVoiceSummary();
-        if (speaking && !paused) startPlaybackFrom(resumeFrom);
-      });
+      $('voiceQuickBtn').addEventListener('click', toggleAudioMute);
     }
 
     // Back to Reader button inside Translation Screen
