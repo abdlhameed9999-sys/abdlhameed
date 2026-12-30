@@ -6961,8 +6961,8 @@ function handle_(p, cb) {
 
   // ==================== SMART 3-TIER NATURAL ACCENT VOICE ENGINE ====================
   const VOICE_STYLE_SLOTS = [
-    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 0.90, rateMul: 1.00 },
-    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.08, rateMul: 1.00 }
+    { id: 'slot:male',   name: 'صوت رجل',   sub: 'صوت طبيعي دافئ بالأكسنت الأصلي', gender: 'male',   pitch: 0.58, rateMul: 0.98 },
+    { id: 'slot:female', name: 'صوت امرأة', sub: 'صوت طبيعي معبّر بالأكسنت الأصلي', gender: 'female', pitch: 1.12, rateMul: 1.00 }
   ];
 
   let cloudPlaybackSeq = 0;
@@ -7009,8 +7009,9 @@ function handle_(p, cb) {
     return list[0];
   }
 
-  const MALE_HINTS = /\b(male|guy|ryan|christopher|eric|davis|tony|steffan|andrew|brian|daniel|alex|aaron|fred|david|mark|george|james|thomas|arthur|oliver|william|conrad|killian|florian|henri|remy|alvaro|diego|jorge|hamed|shakir|naayf|taric|maged|ahmet|mehmet|luca|paolo|matteo|antonio|dmitry|yunxi|keita|injoon|farid|dariush|arman|tpd|iom|iol|tpf|rjs)\b/i;
-  const FEMALE_HINTS = /\b(female|aria|jenny|ana|michelle|ava|emma|sonia|libby|maisie|samantha|victoria|karen|moira|zira|hazel|susan|kate|catherine|serena|katja|amala|denise|eloise|elvira|elena|salma|zariyah|laila|hoda|emel|elsa|isabella|francisca|svetlana|xiaoxiao|nanami|sunhi|dilara|maryam|zahra|sfg|tpc|iob|iog)\b/i;
+  const MALE_HINTS = /(\b|_|-)(male|man|guy|ryan|christopher|eric|davis|tony|steffan|andrew|brian|daniel|alex|aaron|fred|david|mark|george|james|thomas|arthur|oliver|william|gordon|martin|rishi|lee|nicky|conrad|killian|florian|henri|remy|alvaro|diego|jorge|hamed|shakir|naayf|tarik|taric|maged|ahmet|mehmet|luca|paolo|matteo|antonio|dmitry|yuri|yunxi|keita|hattori|injoon|farid|dariush|arman|tpd|iom|iol|tpf|rjs|gbb|gbd|arz|ard|sfb|mld|esd|frb|ded)(\b|_|-)/i;
+  const FEMALE_HINTS = /(\b|_|-)(female|woman|aria|jenny|ana|michelle|ava|emma|sonia|libby|maisie|samantha|victoria|karen|moira|zira|hazel|susan|kate|catherine|serena|tessa|katja|amala|denise|eloise|elvira|elena|salma|zariyah|laila|hoda|emel|elsa|isabella|francisca|svetlana|xiaoxiao|nanami|sunhi|dilara|maryam|zahra|sfg|tpc|iob|iog|gba|gbc|arc)(\b|_|-)/i;
+  const KNOWN_DEFAULT_FEMALE_VOICES = /^(google us english|google uk english female|android speech|english united states)$/i;
   const NATURAL_HINTS = /(natural|neural|online|wavenet|enhanced|premium|siri|google)/i;
 
   function waitForVoicesReady(timeoutMs = 650) {
@@ -7032,15 +7033,23 @@ function handle_(p, cb) {
     });
   }
 
+  function isVoiceVerifiedGender(v, gender) {
+    if (!v) return false;
+    const label = String(v.name || '') + ' ' + String(v.voiceURI || '');
+    if (gender === 'male') return MALE_HINTS.test(label) && !FEMALE_HINTS.test(label);
+    return FEMALE_HINTS.test(label) || KNOWN_DEFAULT_FEMALE_VOICES.test(String(v.name || '').trim());
+  }
+
   function pickBestSpeechVoice(langCode, gender) {
     const all = refreshBrowserVoices();
-    if (!all.length) return { voice: null, score: 0 };
+    if (!all.length) return { voice: null, score: 0, verifiedGender: false };
     const targetLocale = (langRow(langCode)[4] || 'en-US').toLowerCase();
     const base = baseLangCode(langCode);
     const wantMale = gender === 'male';
 
     let best = null;
     let bestScore = -999;
+    let bestVerified = false;
 
     for (const v of all) {
       const vl = String(v.lang || '').toLowerCase().replace('_', '-');
@@ -7050,26 +7059,31 @@ function handle_(p, cb) {
 
       let score = exactLocale ? 50 : 20;
       const name = String(v.name || '');
-      if (NATURAL_HINTS.test(name)) score += 100;
-      if (/natural|neural/i.test(name)) score += 35;
-      if (v.localService === false) score += 20;
+      const label = name + ' ' + String(v.voiceURI || '');
+      const isMale = MALE_HINTS.test(label) && !FEMALE_HINTS.test(label);
+      const isFemale = FEMALE_HINTS.test(label) || KNOWN_DEFAULT_FEMALE_VOICES.test(name.trim());
 
-      const isMale = MALE_HINTS.test(name);
-      const isFemale = FEMALE_HINTS.test(name);
+      if (NATURAL_HINTS.test(label)) score += 90;
+      if (/natural|neural/i.test(label)) score += 40;
+      if (v.localService === false && (!wantMale || isMale)) score += 20;
+      // When no verified male voice is available on Android, localService voices obey u.pitch much better than network voices
+      if (wantMale && !isMale && v.localService === true) score += 25;
+
       if (wantMale) {
-        if (isMale) score += 60;
-        else if (isFemale) score -= 45;
+        if (isMale) score += 160;
+        else if (isFemale) score -= 120;
       } else {
-        if (isFemale) score += 60;
-        else if (isMale) score -= 45;
+        if (isFemale) score += 120;
+        else if (isMale) score -= 120;
       }
 
       if (score > bestScore) {
         bestScore = score;
         best = v;
+        bestVerified = wantMale ? isMale : isFemale;
       }
     }
-    return { voice: best, score: bestScore };
+    return { voice: best, score: bestScore, verifiedGender: bestVerified };
   }
 
   function formatSec(sec) {
@@ -7202,8 +7216,13 @@ function handle_(p, cb) {
 
       sharedAudioPlayer.onended = () => done(true);
       sharedAudioPlayer.onerror = () => done(false);
+      const activeEntry = pickBestVoiceEntry(state.listenLang || 'en');
+      const wantDeepMaleStream = !!(activeEntry && activeEntry.gender === 'male');
       sharedAudioPlayer.src = url;
-      sharedAudioPlayer.playbackRate = effRate;
+      if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = !wantDeepMaleStream;
+      if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = !wantDeepMaleStream;
+      if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = !wantDeepMaleStream;
+      sharedAudioPlayer.playbackRate = wantDeepMaleStream ? Math.min(2.0, Math.max(0.4, effRate * 0.84)) : effRate;
       sharedAudioPlayer.volume = state.volume ?? 1.0;
 
       if (speakTicker) clearInterval(speakTicker);
@@ -7262,10 +7281,9 @@ function handle_(p, cb) {
       if (chosen) u.voice = chosen;
       u.lang = (chosen && chosen.lang) || langRow(langCode)[4] || langCode;
       u.rate = Math.min(2.0, Math.max(0.4, (state.rate || 0.85) * ((entry && entry.rateMul) || 1.0)));
-      const hasNaturalGenderVoice = chosen && NATURAL_HINTS.test(chosen.name || '') &&
-        ((entry && entry.gender === 'male' && MALE_HINTS.test(chosen.name || '')) ||
-         (entry && entry.gender === 'female' && FEMALE_HINTS.test(chosen.name || '')));
-      u.pitch = hasNaturalGenderVoice ? 1.0 : ((entry && entry.pitch) || 1.0);
+      const wantGender = (entry && entry.gender) || 'male';
+      const isGenuineGenderMatch = isVoiceVerifiedGender(chosen, wantGender);
+      u.pitch = isGenuineGenderMatch ? 1.0 : ((entry && entry.pitch) || (wantGender === 'male' ? 0.58 : 1.12));
       u.volume = state.volume ?? 1.0;
 
       const mySeq = cloudPlaybackSeq;
@@ -7334,7 +7352,7 @@ function handle_(p, cb) {
     // Tier 1: Check if browser exposes a genuine Natural/Neural/Online voice matching this accent & gender
     const picked = pickBestSpeechVoice(langCode, gender);
     const hasNativeLangVoice = !!picked.voice;
-    const useTier1Natural = !!(picked.voice && picked.score >= 150);
+    const useTier1Natural = !!(picked.voice && picked.score >= 150 && (gender === 'female' || picked.verifiedGender));
 
     const maxChunkLen = base === 'fa' ? 140 : (useTier1Natural ? 260 : 165);
     const chunks = splitTtsChunks(text, maxChunkLen);
@@ -7387,7 +7405,7 @@ function handle_(p, cb) {
     const picked = pickBestSpeechVoice(langCode, gender);
     const effRate = Math.min(2.0, Math.max(0.4, state.rate || 0.9));
 
-    if (picked.voice && picked.score >= 150) {
+    if (picked.voice && picked.score >= 150 && (gender === 'female' || picked.verifiedGender)) {
       const ok = await speakViaSpeechApi(clean, langCode, 0, entry, picked.voice, 0, 1, null);
       if (ok || mySeq !== cloudPlaybackSeq) return;
     }
@@ -8468,17 +8486,22 @@ function handle_(p, cb) {
           showToast('اللغة المكتشفة: ' + langFullName(qtSrcLang));
         }
 
-        const translated = (res && res.text) ? res.text.trim() : '';
+        let translated = (res && res.text) ? res.text.trim() : '';
+        if (!translated && navigator.onLine) {
+          const retry = await translateText(val, 'auto', qtTgtLang);
+          if (myReq !== qtReqId) return;
+          translated = (retry && retry.text) ? retry.text.trim() : '';
+        }
         if (translated) {
           out.textContent = translated;
           out.classList.remove('is-empty');
         } else {
-          out.textContent = 'تعذر إتمام الترجمة الآن، حاول مرة أخرى.';
+          out.textContent = 'اضغط على زر «ترجمة»';
           out.classList.add('is-empty');
         }
       } catch (_) {
         if (myReq !== qtReqId) return;
-        out.textContent = 'تعذر الاتصال بخدمة الترجمة الآن.';
+        out.textContent = 'اضغط على زر «ترجمة»';
         out.classList.add('is-empty');
       } finally {
         if (myReq === qtReqId && st) st.textContent = '';
@@ -8498,6 +8521,7 @@ function handle_(p, cb) {
     function stopQuickTranslatorSpeech() {
       qtSpeakSeq++;
       try { speechSynthesis.cancel(); } catch (_) {}
+      try { sharedAudioPlayer.pause(); } catch (_) {}
       if (qtAudioEl) {
         try { qtAudioEl.pause(); qtAudioEl.src = ''; } catch (_) {}
       }
@@ -8545,6 +8569,7 @@ function handle_(p, cb) {
           u.lang = (useVoice && useVoice.lang) || useBcp || bcp;
           if (useVoice) u.voice = useVoice;
           u.rate = effRate;
+          u.pitch = isVoiceVerifiedGender(useVoice, gender) ? 1.0 : ((entry && entry.pitch) || (gender === 'male' ? 0.58 : 1.12));
           u.onstart = () => { started = true; clearTimeout(guard); };
           u.onend = () => settle(true);
           u.onerror = () => settle(false);
@@ -8557,15 +8582,31 @@ function handle_(p, cb) {
       const playQtAudioUrl = url => new Promise(resolve => {
         if (mySeq !== qtSpeakSeq || !url) { resolve(false); return; }
         let done = false;
-        const settle = ok => { if (done) return; done = true; clearTimeout(guard); resolve(ok); };
-        const guard = setTimeout(() => settle(false), 4500);
+        const settle = ok => {
+          if (done) return;
+          done = true;
+          clearTimeout(guard);
+          sharedAudioPlayer.onended = null;
+          sharedAudioPlayer.onerror = null;
+          resolve(ok);
+        };
+        const guard = setTimeout(() => {
+          if (sharedAudioPlayer.readyState < 2 && sharedAudioPlayer.currentTime === 0) {
+            try { sharedAudioPlayer.pause(); } catch (_) {}
+            settle(false);
+          }
+        }, 4500);
         try {
-          if (!qtAudioEl) qtAudioEl = new Audio();
-          qtAudioEl.onended = () => settle(true);
-          qtAudioEl.onerror = () => settle(false);
-          qtAudioEl.src = url;
-          qtAudioEl.playbackRate = effRate;
-          const p = qtAudioEl.play();
+          sharedAudioPlayer.onended = () => settle(true);
+          sharedAudioPlayer.onerror = () => settle(false);
+          sharedAudioPlayer.src = url;
+          const wantDeepMale = gender === 'male';
+          if ('preservesPitch' in sharedAudioPlayer) sharedAudioPlayer.preservesPitch = !wantDeepMale;
+          if ('webkitPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.webkitPreservesPitch = !wantDeepMale;
+          if ('mozPreservesPitch' in sharedAudioPlayer) sharedAudioPlayer.mozPreservesPitch = !wantDeepMale;
+          sharedAudioPlayer.playbackRate = wantDeepMale ? Math.min(2.0, Math.max(0.4, effRate * 0.84)) : effRate;
+          sharedAudioPlayer.volume = state.volume ?? 1.0;
+          const p = sharedAudioPlayer.play();
           if (p && p.catch) p.catch(() => settle(false));
         } catch (_) {
           settle(false);
@@ -8578,11 +8619,20 @@ function handle_(p, cb) {
         for (let i = 0; i < chunks.length; i++) {
           if (mySeq !== qtSpeakSeq) return true;
           let chunkOk = false;
-          if (base === 'fa') {
-            const gasUrl = await fetchGasTtsDataUrl(chunks[i].text, 'fa');
+          // Try direct online URL candidates first (except Persian where GAS proxy is more reliable)
+          if (base !== 'fa') {
+            const cands = buildOnlineTtsCandidates(chunks[i].text, langCode);
+            for (let k = 0; k < cands.length; k++) {
+              if (mySeq !== qtSpeakSeq) return true;
+              if (await playQtAudioUrl(cands[k])) { chunkOk = true; break; }
+            }
+          }
+          // Fallback to built-in Apps Script TTS proxy for Arabic, Persian, and any language blocked by browser referrer/CORS
+          if (!chunkOk && mySeq === qtSpeakSeq) {
+            const gasUrl = await fetchGasTtsDataUrl(chunks[i].text, base);
             if (gasUrl) chunkOk = await playQtAudioUrl(gasUrl);
           }
-          if (!chunkOk && mySeq === qtSpeakSeq) {
+          if (!chunkOk && base === 'fa' && mySeq === qtSpeakSeq) {
             const cands = buildOnlineTtsCandidates(chunks[i].text, langCode);
             for (let k = 0; k < cands.length; k++) {
               if (mySeq !== qtSpeakSeq) return true;
@@ -8594,7 +8644,8 @@ function handle_(p, cb) {
         return true;
       };
 
-      if (picked && picked.voice && picked.score >= 150) {
+      // If browser has a matching native voice (e.g. Arabic or English), try it first cleanly
+      if (picked && picked.voice) {
         const localOk = await playLocalSpeech(picked.voice, bcp);
         if (localOk || mySeq !== qtSpeakSeq) { finish(); return; }
       }
