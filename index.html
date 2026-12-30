@@ -7168,6 +7168,17 @@ function handle_(p, cb) {
   }
 
   const gasTtsAudioCache = new Map();
+  let vercelTtsAvailable = (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol));
+
+  function buildVercelTtsUrl(text, langCode, gender) {
+    if (!vercelTtsAvailable || !navigator.onLine) return '';
+    const clean = String(text || '').trim().slice(0, 550);
+    if (!clean) return '';
+    const locale = (langRow(langCode) && langRow(langCode)[4]) || langCode || 'en';
+    const langParam = locale.toLowerCase() === 'en-gb' ? 'en-gb' : baseLangCode(langCode);
+    const g = gender === 'female' ? 'female' : 'male';
+    return `/api/tts?lang=${encodeURIComponent(langParam)}&gender=${encodeURIComponent(g)}&text=${encodeURIComponent(clean)}`;
+  }
 
   function buildOnlineTtsUrl(text, langCode, overrideTl) {
     const locale = langRow(langCode)[4] || 'en-US';
@@ -7373,12 +7384,23 @@ function handle_(p, cb) {
     const hasNativeLangVoice = !!picked.voice;
     const useTier1Natural = !!(picked.voice && picked.score >= 150 && (gender === 'female' || picked.verifiedGender));
 
-    const maxChunkLen = base === 'fa' ? 140 : (useTier1Natural ? 260 : 165);
+    const maxChunkLen = vercelTtsAvailable ? 320 : (base === 'fa' ? 140 : (useTier1Natural ? 260 : 165));
     const chunks = splitTtsChunks(text, maxChunkLen);
 
     for (let i = 0; i < chunks.length; i++) {
       if (mySeq !== cloudPlaybackSeq) return;
       const ch = chunks[i];
+
+      // Tier 0: Vercel Neural TTS (/api/tts) — genuine studio-quality Male & Female voices on Android, iOS & Desktop!
+      if (vercelTtsAvailable && navigator.onLine) {
+        const vUrl = buildVercelTtsUrl(ch.text, langCode, gender);
+        if (vUrl) {
+          const vOk = await playStreamChunk(vUrl, effRate, mySeq, i, chunks.length, baseOffset, ch.offset, ch.text.length);
+          if (vOk || mySeq !== cloudPlaybackSeq) continue;
+          // If /api/tts returned 404/error on first attempt, disable for this session so fallback is instant
+          if (i === 0) vercelTtsAvailable = false;
+        }
+      }
 
       if (useTier1Natural) {
         const ok = await speakViaSpeechApi(ch.text, langCode, baseOffset + ch.offset, entry, picked.voice, i, chunks.length, null);
@@ -7424,6 +7446,14 @@ function handle_(p, cb) {
     const picked = pickBestSpeechVoice(langCode, gender);
     const effRate = Math.min(2.0, Math.max(0.4, state.rate || 0.9));
 
+    if (vercelTtsAvailable && navigator.onLine) {
+      const vUrl = buildVercelTtsUrl(clean, langCode, gender);
+      if (vUrl) {
+        const vOk = await playStreamChunk(vUrl, effRate, mySeq, 0, 1, 0, 0, clean.length);
+        if (vOk || mySeq !== cloudPlaybackSeq) return;
+        vercelTtsAvailable = false;
+      }
+    }
     if (picked.voice && picked.score >= 150 && (gender === 'female' || picked.verifiedGender)) {
       const ok = await speakViaSpeechApi(clean, langCode, 0, entry, picked.voice, 0, 1, null);
       if (ok || mySeq !== cloudPlaybackSeq) return;
@@ -8662,6 +8692,18 @@ function handle_(p, cb) {
         return true;
       };
 
+      // Tier 0: Vercel Neural TTS (/api/tts) — genuine Male & Female voices for all languages in Quick Translator
+      if (vercelTtsAvailable && navigator.onLine) {
+        const vChunks = splitTtsChunks(clean, 320);
+        let allVOk = true;
+        for (let i = 0; i < vChunks.length; i++) {
+          if (mySeq !== qtSpeakSeq) { finish(); return; }
+          const vUrl = buildVercelTtsUrl(vChunks[i].text, langCode, gender);
+          const vOk = vUrl ? await playQtAudioUrl(vUrl) : false;
+          if (!vOk) { allVOk = false; if (i === 0) vercelTtsAvailable = false; break; }
+        }
+        if (allVOk || mySeq !== qtSpeakSeq) { finish(); return; }
+      }
       // If browser has a matching native voice (e.g. Arabic or English), try it first cleanly
       if (picked && picked.voice) {
         const localOk = await playLocalSpeech(picked.voice, bcp);
